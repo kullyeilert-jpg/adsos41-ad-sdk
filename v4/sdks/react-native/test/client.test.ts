@@ -692,7 +692,7 @@ test('React Native R3 hardening: zero node:crypto import, 426 auto-fetch retry a
   // 4. VAST & VMAP consent forwarding
   const { buildVmapUrl } = await import('../src/index.ts');
   const vastWithConsent = buildVastUrl(
-    { endpoint: 'https://ads.example' },
+    { endpoint: 'https://ads.example', fetchImpl: fetch },
     's1', 'z1', 'in_stream',
     { region: 'GDPR', tcf: 'TCF_RN', gpp: 'GPP_RN', withdrawn: true, denied: true },
   );
@@ -701,7 +701,7 @@ test('React Native R3 hardening: zero node:crypto import, 426 auto-fetch retry a
   assert.match(vastWithConsent, /consent_withdrawn=1/);
   assert.match(vastWithConsent, /consent_denied=1/);
   const vmapWithConsent = buildVmapUrl(
-    { endpoint: 'https://ads.example' },
+    { endpoint: 'https://ads.example', fetchImpl: fetch },
     's1', 'z1',
     { region: 'CCPA', ccpa: '1YNN', gpc: true, gpp: 'GPP_VMAP' },
   );

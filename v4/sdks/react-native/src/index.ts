@@ -30,6 +30,7 @@ export interface ConsentSignal {
   tcf?: string;
   gpp?: string;
   gppSid?: string | number[];
+  gpp_sid?: string | number[];
   ccpa?: string;
   gpc?: boolean;
   consentModeV2?: {

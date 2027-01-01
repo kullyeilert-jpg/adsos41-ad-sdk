@@ -658,7 +658,7 @@ async function runMiniProgramRealSdks(proxyOrigin, nativeFetch, args, record, ca
     nativeFetch(opts.url, {
       method: opts.method || 'POST',
       headers: opts.header || opts.headers || { 'Content-Type': 'application/json' },
-      body: opts.method === 'GET' ? undefined : JSON.stringify(opts.data),
+      body: opts.method === 'GET' ? undefined : (typeof opts.data === 'string' ? opts.data : JSON.stringify(opts.data)),
     })
       .then(async (resp) => {
         const data = resp.status === 204 ? null : await resp.json().catch(() => null);
