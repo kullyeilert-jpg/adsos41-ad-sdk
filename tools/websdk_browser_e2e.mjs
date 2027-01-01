@@ -3657,6 +3657,9 @@ async function runLiveClusterMode(args, pw) {
     // D-02 Part 2: Probe actual srcdoc iframe CSS viewport at deviceScaleFactor=2 instead of
     // blindly downgrading Win32 Chromium to 1x. Strict 2x desktop / 3x mobile run whenever the
     // browser passes the srcdoc DPR probe (or unconditionally when --strict-2x is specified).
+    // DEF-O-02: Hold a lightweight keepalive context while probeSrcdocDprIntegrity runs so
+    // Google Chrome headless-new (--channel chrome) does not exit when probeCtx closes.
+    const keepaliveCtx = await browser.newContext({ viewport: { width: 320, height: 240 } });
     const dprProbe = await probeSrcdocDprIntegrity(browser, args);
     summary.dpr_probe = dprProbe;
     const useDprWorkaround = Boolean(
@@ -3679,6 +3682,7 @@ async function runLiveClusterMode(args, pw) {
       deviceScaleFactor: desktopDpr,
       ...(videoDir ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } } } : {}),
     });
+    await keepaliveCtx.close().catch(() => {});
 
     // Helper: audit Desktop (1440x900 @2x) + Mobile (390x844 @3x) Visitor-UX, CLS < 0.05,
     // dark-mode 0 FOUC, exact 0px IAB inflation, unoccluded host links, and Mute/Escape dismissal.

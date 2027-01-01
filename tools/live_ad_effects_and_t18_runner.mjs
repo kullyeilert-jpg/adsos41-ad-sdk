@@ -1007,11 +1007,15 @@ function buildMiniProgramBrowserRuntimeJs() {
           const text = await resp.text();
           let data = text;
           try { data = text ? JSON.parse(text) : null; } catch (_) {}
+          let parsedReqBody = opts.data || null;
+          if (typeof parsedReqBody === 'string') {
+            try { parsedReqBody = JSON.parse(parsedReqBody); } catch (_) {}
+          }
           telemetry.requests.push({
             url: opts.url,
             method,
             status: resp.status,
-            reqBody: opts.data || null,
+            reqBody: parsedReqBody,
             resBody: data,
           });
           if (typeof opts.success === 'function') {
