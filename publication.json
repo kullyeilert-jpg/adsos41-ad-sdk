@@ -3,8 +3,8 @@
   "repository": "kullyeilert-jpg/adsos41-ad-sdk",
   "visibility": "public",
   "status": "prepared-not-published",
-  "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f",
-  "v4_source_commit": "89261e74cbe0d2438719ec0d631284728249d09f",
+  "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753",
+  "v4_source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753",
   "files": [
     {
       "path": ".github/workflows/v4-checks.yml",
@@ -79,7 +79,7 @@
     {
       "path": "tools/websdk_browser_e2e.mjs",
       "type": "distribution",
-      "sha256": "d02c56c82194aab31b99c72e6655b36a58c9a3d7bfede934f23262b3cb8e40d6"
+      "sha256": "7b63d28ab8a558dedda9a8d006f796276c2528cb388e16f46673f74186972277"
     },
     {
       "path": "v4/plugins/discourse/discourse-adsos4.zip",
@@ -87,7 +87,7 @@
       "source_path": "src/plugins/discourse/discourse-adsos4.zip",
       "sha256": "bfeec18ad2bbd44854a13aae73d823de2a93899f4544aec6e1c1e342c33448bd",
       "git_blob": "4d4e5dc70b4613727c7eda2c270117f8650acb40",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discourse/discourse-adsos4/LICENSE",
@@ -95,7 +95,7 @@
       "source_path": "src/plugins/discourse/discourse-adsos4/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discourse/discourse-adsos4/assets/javascripts/discourse/initializers/adsos4.js",
@@ -103,7 +103,7 @@
       "source_path": "src/plugins/discourse/discourse-adsos4/assets/javascripts/discourse/initializers/adsos4.js",
       "sha256": "4e5f67957bfe3c244a45679558da5715e07c0d682752e16563510c0dc6ddcc83",
       "git_blob": "37baef37c2fa1bdea3941e35f4a96e52d228b9c0",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discourse/discourse-adsos4/config/settings.yml",
@@ -111,7 +111,7 @@
       "source_path": "src/plugins/discourse/discourse-adsos4/config/settings.yml",
       "sha256": "2d66f3d8025636d964d56cd10ba3d065dc301e0ee9f0d3a17dc1457f902f281f",
       "git_blob": "43cd02a8c8cd0d256f38555876f2d71f772e4399",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discourse/discourse-adsos4/i18n/packs.json",
@@ -119,7 +119,7 @@
       "source_path": "src/plugins/discourse/discourse-adsos4/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discourse/discourse-adsos4/plugin.rb",
@@ -127,7 +127,7 @@
       "source_path": "src/plugins/discourse/discourse-adsos4/plugin.rb",
       "sha256": "a160e49b60affad2c20ae5e23fd737f67e3c2244600624b303c2e55e2c748c72",
       "git_blob": "78500c3e373e2588def6204f42e267f9c8445cee",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discuz/adsos4_publisher.zip",
@@ -135,7 +135,7 @@
       "source_path": "src/plugins/discuz/adsos4_publisher.zip",
       "sha256": "703f0163e81b50199834ae13017901468722079b420613abb251d9fa272b5067",
       "git_blob": "5e4225f55f4d663994cd90cca1a918f312dd3439",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discuz/adsos4_publisher/LICENSE",
@@ -143,7 +143,7 @@
       "source_path": "src/plugins/discuz/adsos4_publisher/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discuz/adsos4_publisher/adsos4_publisher.class.php",
@@ -151,7 +151,7 @@
       "source_path": "src/plugins/discuz/adsos4_publisher/adsos4_publisher.class.php",
       "sha256": "d1e8f67b6da3ec282610af1157fac76969ec0eb7c68f07fe18716c172b3896dd",
       "git_blob": "839ca5f56f5c0152cdeba9c169d8bf3846b4469e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discuz/adsos4_publisher/discuz_plugin_adsos4_publisher.xml",
@@ -159,7 +159,7 @@
       "source_path": "src/plugins/discuz/adsos4_publisher/discuz_plugin_adsos4_publisher.xml",
       "sha256": "dc00a6b2665078ae3a0359fed2338cab25fa5490bfb01559740c1f4e9f21ae26",
       "git_blob": "1feabc5a5b339ac9adcdd275155f7934b498fe7b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discuz/adsos4_publisher/i18n/packs.json",
@@ -167,7 +167,7 @@
       "source_path": "src/plugins/discuz/adsos4_publisher/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/discuz/adsos4_publisher/proxy.inc.php",
@@ -175,7 +175,7 @@
       "source_path": "src/plugins/discuz/adsos4_publisher/proxy.inc.php",
       "sha256": "04c85bcf049ad4ad3df8ff12cbb2d735971853767dd27624478008945f1714ff",
       "git_blob": "beea21f58e65ec0efd4a522c8416597f8aafb84d",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher.zip",
@@ -183,7 +183,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher.zip",
       "sha256": "1afd187bd6d48a8057a549e9243eb04d2afa249f0e9dd7ed6651e2fcae348648",
       "git_blob": "65622a744560532b9745ae33eacb144162cf6a2e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/LICENSE",
@@ -191,7 +191,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/adsos4_publisher.info.yml",
@@ -199,7 +199,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/adsos4_publisher.info.yml",
       "sha256": "9b2fb3c168bc8aecf07660e7666a3a29d238d364e90d0646bfb6d5436a92a637",
       "git_blob": "e07f459b624e2675c45139a5dde2890881e97e2a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/adsos4_publisher.module",
@@ -207,7 +207,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/adsos4_publisher.module",
       "sha256": "3da2b819bbb439bbd884bd49a1d0ee4ae9aff84eb8fcf2e33c8ab7390f35d855",
       "git_blob": "4f4109e1739aa91e5f12fe4fc047d81a813e246f",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/adsos4_publisher.routing.yml",
@@ -215,7 +215,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/adsos4_publisher.routing.yml",
       "sha256": "7db651da05fc90973fbc7051c8c499b860a6611db4f1a7f9254737111533a460",
       "git_blob": "bb74db59e58ef32ff2d0f75dd4f35c3d975aadcf",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/adsos4_publisher.services.yml",
@@ -223,7 +223,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/adsos4_publisher.services.yml",
       "sha256": "0ca856904f835c85e5a3834b99fe7580bf0b7a09fb05860e3ac70ed1dd9edbf7",
       "git_blob": "d84e252216539b58569c78085754a2b2648fe2c4",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/i18n/packs.json",
@@ -231,7 +231,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/src/Controller/Adsos4ProxyController.php",
@@ -239,7 +239,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/src/Controller/Adsos4ProxyController.php",
       "sha256": "0e6ede289a639f7333be4768f5a219ece7bd274faf3cc37c9feaa2061eda5c20",
       "git_blob": "677c875465ca31b0c6995c4004226be39815dd6d",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/src/Form/SettingsForm.php",
@@ -247,7 +247,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/src/Form/SettingsForm.php",
       "sha256": "ac23351d6bd1b85edff7f817c65c565c5966ce2fddf08e3d4c107b81114f39f9",
       "git_blob": "17498f30324213cd63653e447efd00e842276857",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/drupal/adsos4_publisher/src/Plugin/Block/Adsos4ZoneBlock.php",
@@ -255,7 +255,7 @@
       "source_path": "src/plugins/drupal/adsos4_publisher/src/Plugin/Block/Adsos4ZoneBlock.php",
       "sha256": "109e7c635312bf3578fc6bc84d09158da3d251eab9d5bc00451b64d4e255b2f2",
       "git_blob": "2648929df3221bc2f59a13a21c4cf40ec624a748",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/ghost/adsos4-ghost.zip",
@@ -263,7 +263,7 @@
       "source_path": "src/plugins/ghost/adsos4-ghost.zip",
       "sha256": "f6186f849015970791413b172dc7061cd9697d1056c47cc19455699ef531054a",
       "git_blob": "6c9e5049877ca4d9c15ddbc9b9919912cc26a905",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/ghost/adsos4-ghost/LICENSE",
@@ -271,7 +271,7 @@
       "source_path": "src/plugins/ghost/adsos4-ghost/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/ghost/adsos4-ghost/i18n/packs.json",
@@ -279,7 +279,7 @@
       "source_path": "src/plugins/ghost/adsos4-ghost/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/ghost/adsos4-ghost/index.js",
@@ -287,7 +287,7 @@
       "source_path": "src/plugins/ghost/adsos4-ghost/index.js",
       "sha256": "d3e97586d677287d8b749bb6d1c4ed3905b6595901403e9b902c3aa9025dea8a",
       "git_blob": "955f314b543145dd3bf6153fd8032d112fb493f7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/ghost/adsos4-ghost/package.json",
@@ -295,7 +295,7 @@
       "source_path": "src/plugins/ghost/adsos4-ghost/package.json",
       "sha256": "175f8a7b8f105eba3f5fc8d42c92e6a175a69173cadd4cd7953e248ad9b43c86",
       "git_blob": "8a0dbd7b9fae5d37db6ba63212c5ace6c0fd3928",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/halo/plugin-adsos4.zip",
@@ -303,7 +303,7 @@
       "source_path": "src/plugins/halo/plugin-adsos4.zip",
       "sha256": "28f7446787d9847f580d5f03ccc8a00fee8c3709902677383c51924f9721a1d2",
       "git_blob": "5be799a618ae1e764b24de6b6763622782366373",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/halo/plugin-adsos4/LICENSE",
@@ -311,7 +311,7 @@
       "source_path": "src/plugins/halo/plugin-adsos4/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/halo/plugin-adsos4/i18n/packs.json",
@@ -319,7 +319,7 @@
       "source_path": "src/plugins/halo/plugin-adsos4/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/halo/plugin-adsos4/plugin.yaml",
@@ -327,7 +327,7 @@
       "source_path": "src/plugins/halo/plugin-adsos4/plugin.yaml",
       "sha256": "12d00beaa2008147cd0985339d881d631364c41556c72471f9abd039269e5bdb",
       "git_blob": "5451d63b44fc42e41f99fd0104fb5c8a55af0212",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/halo/plugin-adsos4/settings.yaml",
@@ -335,7 +335,7 @@
       "source_path": "src/plugins/halo/plugin-adsos4/settings.yaml",
       "sha256": "fea274feceeb5d7c582771871b02ef4f5d7954ff9d3200e7b463b5e2331ee4c0",
       "git_blob": "a763d81a856206bc8cb118d16fc91ac66d343352",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/halo/plugin-adsos4/src/main/java/run/halo/adsos4/Adsos4HaloProxy.java",
@@ -343,7 +343,7 @@
       "source_path": "src/plugins/halo/plugin-adsos4/src/main/java/run/halo/adsos4/Adsos4HaloProxy.java",
       "sha256": "9015e5cb785a7d60ac545600879160870eb02ac2ae3f367843fe68f07af182f3",
       "git_blob": "74fd2df3c96ab9ce98228ddaba369c3c93c153a5",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/halo/plugin-adsos4/src/main/java/run/halo/adsos4/Adsos4Plugin.java",
@@ -351,7 +351,7 @@
       "source_path": "src/plugins/halo/plugin-adsos4/src/main/java/run/halo/adsos4/Adsos4Plugin.java",
       "sha256": "e8a7bc2453019bbbd00ca79c13e5913d396ee4efb13f6bd49d33b221f8ab223c",
       "git_blob": "87d1d55983ac341acb68a9658e3d3b86bb62f4e0",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/halo/plugin-adsos4/src/main/java/run/halo/adsos4/Adsos4TemplateHeadProcessor.java",
@@ -359,7 +359,7 @@
       "source_path": "src/plugins/halo/plugin-adsos4/src/main/java/run/halo/adsos4/Adsos4TemplateHeadProcessor.java",
       "sha256": "a0f126dee4a4a8b3fe31ca62786058f3b15b7c25ef94a31bfeb475112fd4b035",
       "git_blob": "a5ca908dd99c0a355349167f262df0b55f53d599",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/i18n/packs.json",
@@ -367,7 +367,7 @@
       "source_path": "src/plugins/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/joomla5/plg_system_adsos4.zip",
@@ -375,7 +375,7 @@
       "source_path": "src/plugins/joomla5/plg_system_adsos4.zip",
       "sha256": "9a5be79ead3414ea7a769e964944d5fbbde58e413cd237a62a6f02da81101d3d",
       "git_blob": "b6923bb7aa7ae29b8af3019250b57178e4bf68fe",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/joomla5/plg_system_adsos4/LICENSE",
@@ -383,7 +383,7 @@
       "source_path": "src/plugins/joomla5/plg_system_adsos4/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/joomla5/plg_system_adsos4/adsos4.xml",
@@ -391,7 +391,7 @@
       "source_path": "src/plugins/joomla5/plg_system_adsos4/adsos4.xml",
       "sha256": "5662d827cd7d485860a82c8b24c03b43477c7eea23160ecf839cb7dd446a82c8",
       "git_blob": "682e0a24da6ccb0942d4e4d8206d5e3a40378b9c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/joomla5/plg_system_adsos4/i18n/packs.json",
@@ -399,7 +399,7 @@
       "source_path": "src/plugins/joomla5/plg_system_adsos4/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/joomla5/plg_system_adsos4/services/provider.php",
@@ -407,7 +407,7 @@
       "source_path": "src/plugins/joomla5/plg_system_adsos4/services/provider.php",
       "sha256": "0edab48a8961666bbaf02bdff2c1482919a2a1453ea89bff4d2ad40a4ef55f97",
       "git_blob": "da070334685e62534e161de0982397753d806698",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/joomla5/plg_system_adsos4/src/Extension/Adsos4.php",
@@ -415,7 +415,7 @@
       "source_path": "src/plugins/joomla5/plg_system_adsos4/src/Extension/Adsos4.php",
       "sha256": "47906cda683d096e355da4097555d9714e81abd9a2d45eccf1e6ce7933df7f84",
       "git_blob": "389872597fd29eaf60118902136c2e3b5b5db3ca",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-embed.js",
@@ -423,7 +423,7 @@
       "source_path": "src/plugins/shopify/adsos4-embed.js",
       "sha256": "222c20192312324de5ed05c7f59f4ea00b50d678f7be6e4556a8346fb55ae86f",
       "git_blob": "dfb75c39e9e747b414b9c53a93f4602ddabe5dc4",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify.zip",
@@ -431,7 +431,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify.zip",
       "sha256": "6433ed9e5c60eb1a2b077a6a04c8e5e23de413252ee2374d1669743e9f350193",
       "git_blob": "caafcdd5aa25a94ed0b1466580b6582eea4de209",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/LICENSE",
@@ -439,7 +439,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/assets/adsos4-embed.js",
@@ -447,7 +447,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/assets/adsos4-embed.js",
       "sha256": "222c20192312324de5ed05c7f59f4ea00b50d678f7be6e4556a8346fb55ae86f",
       "git_blob": "dfb75c39e9e747b414b9c53a93f4602ddabe5dc4",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/blocks/adsos4-app-embed.liquid",
@@ -455,7 +455,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/blocks/adsos4-app-embed.liquid",
       "sha256": "eb0478e2157148b9279d204ff4df0fcef1642e60017369961b61c57c75750d3b",
       "git_blob": "7635b2837f532f32af8f7140c5c6fca150fa0a94",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/blocks/adsos4-zone.liquid",
@@ -463,7 +463,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/blocks/adsos4-zone.liquid",
       "sha256": "0ec085b876394cc6492eaaed8873a18e6313508c1f91f33e4b5c353ee69a38d0",
       "git_blob": "be29b448c580a0a89840949092b6cc77457d6ae3",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/i18n/packs.json",
@@ -471,7 +471,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/de.json",
@@ -479,7 +479,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/de.json",
       "sha256": "ca2a5d2793b14f824b5eb9555f1c37e9ee24791311042e2b6f22d124ee3ec046",
       "git_blob": "4ce894302e12f84b54a312c49a82302318ccce99",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/en.default.json",
@@ -487,7 +487,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/en.default.json",
       "sha256": "1cac315868f2453cf41ae621b91fd1909cc4cf4aac7ea7b3af3e2c23175b6dc8",
       "git_blob": "bef0e0bdabd4892a44e3dc237a6d51fa67a646db",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/es.json",
@@ -495,7 +495,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/es.json",
       "sha256": "3bfe67ad688fdc6f144e9a36bd586ee9a026904212f9992a4a264e5b4757b2e3",
       "git_blob": "ffa3e5de9ed41db21bf3b53e93bd054b2eac4c5d",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/fr.json",
@@ -503,7 +503,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/fr.json",
       "sha256": "a42027f174498c801dbfd91565b4934268d527c974ac8bfb89c2e1af43126cce",
       "git_blob": "e438dde250269778c2e49654ce4ba202157e478b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/ja.json",
@@ -511,7 +511,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/ja.json",
       "sha256": "261eae54ac16f377dd200094109694dc5dd490332e3cf34ca1da706067e93ea0",
       "git_blob": "dc4122095d6576197eb0083a6c0e61cc9b1f69c1",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/ko.json",
@@ -519,7 +519,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/ko.json",
       "sha256": "47c649a8b1e1acb5ae3a668a453f5ca9fa690e67043f8e985248a7bf7a2fbda2",
       "git_blob": "6ad554b00b0f494c1ea2890c092b352f829395dc",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/pt.json",
@@ -527,7 +527,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/pt.json",
       "sha256": "d1ec7c65595c2a5fb3d1b156a010df3200d8cb0de88d20a3deb06c5bd1d38029",
       "git_blob": "c94c1311ad1c5ef3d5da0cdcf0ee1b92fc2c0453",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/ru.json",
@@ -535,7 +535,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/ru.json",
       "sha256": "1ad4e4409c55817a0ce26d3591ac18926bdd9c56fc9fb4ccdbf5e309112467f1",
       "git_blob": "2de5b81daffd7072e10037fbabc98ec7950d53a6",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/zh-CN.json",
@@ -543,7 +543,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/zh-CN.json",
       "sha256": "235f4029acf3d83ad1fad1ac611d1b16ce59d210efa653dfabbb9c712ba26d11",
       "git_blob": "248acc2b22bb1d1b94868a970ee52d0193f8f277",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/locales/zh-TW.json",
@@ -551,7 +551,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/locales/zh-TW.json",
       "sha256": "ac5d17b969c3283f6f32d96de9d3606d420bc9d2ab74c20ac5d522650a8ba4da",
       "git_blob": "04cba0770feb82f5225d607d57e68a767f12e810",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/package.json",
@@ -559,7 +559,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/package.json",
       "sha256": "4d87c174fc603992668d32208acf647b105055fbb527cf3f1e9fe7be5a51b147",
       "git_blob": "0c09b7b3fb8766664dbdc76aabcf6ed79c096178",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/shopify/adsos4-shopify/shopify.app.toml",
@@ -567,7 +567,7 @@
       "source_path": "src/plugins/shopify/adsos4-shopify/shopify.app.toml",
       "sha256": "05c1aef78df16df25bad731b63b3edf9aaac7719436047c175de88534d4de0f9",
       "git_blob": "743cf149cd3e01f8d8c3842206230a4bbfeb5d48",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/typecho/Adsos4Publisher.zip",
@@ -575,7 +575,7 @@
       "source_path": "src/plugins/typecho/Adsos4Publisher.zip",
       "sha256": "8a03c74985b809c8a671edff8743dc7409ee7a1dc62d742eef8c57b457730569",
       "git_blob": "0a59e64f74edd314ca5f1b8d54ef45062d0cf7a7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/typecho/Adsos4Publisher/Action.php",
@@ -583,7 +583,7 @@
       "source_path": "src/plugins/typecho/Adsos4Publisher/Action.php",
       "sha256": "78c5347744d393d1b686cabe36bc03cfe6eaf2b88c5f7097957a62ccf041f323",
       "git_blob": "713b108ffef0d738bdd4e666bd759975466c118a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/typecho/Adsos4Publisher/LICENSE",
@@ -591,7 +591,7 @@
       "source_path": "src/plugins/typecho/Adsos4Publisher/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/typecho/Adsos4Publisher/Plugin.php",
@@ -599,7 +599,7 @@
       "source_path": "src/plugins/typecho/Adsos4Publisher/Plugin.php",
       "sha256": "1a40de17a3bf0d48e2814a6fa98935eebc4d5dcb39487c49790ac1fc312efcaf",
       "git_blob": "3082b154defbfbc9c6acb09a37456efe23535eec",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/typecho/Adsos4Publisher/i18n/packs.json",
@@ -607,7 +607,7 @@
       "source_path": "src/plugins/typecho/Adsos4Publisher/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/universal/adsos4-gtm-container-sample.json",
@@ -615,7 +615,7 @@
       "source_path": "src/plugins/universal/adsos4-gtm-container-sample.json",
       "sha256": "7f4605053569c40d2c14758a5147ebb40d58bd6a30aa052836747c84a1238225",
       "git_blob": "e383676f70e39bc53b88652f178bf832659f6be1",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/universal/adsos4-gtm-template.tpl",
@@ -623,7 +623,7 @@
       "source_path": "src/plugins/universal/adsos4-gtm-template.tpl",
       "sha256": "f4051120743b45c60c2adeb834e58b72ef465f99132d3a1f9a01abeabc508662",
       "git_blob": "e82522697ea6455d5802310d9151b40f30026838",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/universal/adsos4-universal-snippet.html",
@@ -631,7 +631,7 @@
       "source_path": "src/plugins/universal/adsos4-universal-snippet.html",
       "sha256": "1821e44d9d448faa90971e3c892175139eeb7712a756b2a0c0370840f077c3cd",
       "git_blob": "b3461b75768a1ba8eb7df05259881ad03ea8ce94",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/wordpress/adsos4-publisher.zip",
@@ -639,7 +639,7 @@
       "source_path": "src/plugins/wordpress/adsos4-publisher.zip",
       "sha256": "eb173c90c0efb50da996be838dd3db670a2ed7127712ca1c856b38853ccecca8",
       "git_blob": "ac928ed7f22ea1cf23eaa5dfa78afb8528e566be",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/wordpress/adsos4-publisher/LICENSE",
@@ -647,7 +647,7 @@
       "source_path": "src/plugins/wordpress/adsos4-publisher/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/wordpress/adsos4-publisher/adsos4-publisher.php",
@@ -655,7 +655,7 @@
       "source_path": "src/plugins/wordpress/adsos4-publisher/adsos4-publisher.php",
       "sha256": "093d49b933a3b5ca8679050e563a69e27fa4a898de4efe6be02264fe50cfa727",
       "git_blob": "937f9bfd40d9f7077b65c0920db4ae7f4e1fbf93",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/wordpress/adsos4-publisher/block-editor.js",
@@ -663,7 +663,7 @@
       "source_path": "src/plugins/wordpress/adsos4-publisher/block-editor.js",
       "sha256": "96b6b3a4f981c7b51a8152c7be3712d1d8f215120f7b4f3283f5513865cf3389",
       "git_blob": "56ebcba2ff85c520b6b8c5a1453f73fcb591efd1",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/wordpress/adsos4-publisher/block.json",
@@ -671,7 +671,7 @@
       "source_path": "src/plugins/wordpress/adsos4-publisher/block.json",
       "sha256": "228fbf4702cc1ea093569e1ce58ee0bba1380837962c43a078498871389a43a3",
       "git_blob": "a320561e77b37b7ada4a7c304d07a6df6cbd6da9",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/wordpress/adsos4-publisher/i18n/packs.json",
@@ -679,7 +679,7 @@
       "source_path": "src/plugins/wordpress/adsos4-publisher/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/wordpress/adsos4-publisher/readme.txt",
@@ -687,7 +687,7 @@
       "source_path": "src/plugins/wordpress/adsos4-publisher/readme.txt",
       "sha256": "bf6249f54dee89ee3a5ba37907c45a11de1c0411362046783d37cdd4f03f0b61",
       "git_blob": "8f72a14a14e6ce0efbf26c3d69584a1cff3f66d7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/wordpress/adsos4-publisher/uninstall.php",
@@ -695,7 +695,7 @@
       "source_path": "src/plugins/wordpress/adsos4-publisher/uninstall.php",
       "sha256": "4d6ff69bea1ded2c13446064fd5076efeaf0aec0fb8888b43a501d892111ff2f",
       "git_blob": "3a0c38c06604717fe1627661e79eb2163b2e545d",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher.zip",
@@ -703,7 +703,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher.zip",
       "sha256": "f9c0b5ff5b7bf63a4dae355807990a82384fd61f82e8d907c8ee1c8950a79448",
       "git_blob": "f734e4f18415131cbf436af07bea79b1cbfc23b2",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher/LICENSE",
@@ -711,7 +711,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher/Pub/Controller/Adsos4Proxy.php",
@@ -719,7 +719,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher/Pub/Controller/Adsos4Proxy.php",
       "sha256": "58351907a8d66fb468b10df6a245d6197ca15c017a4cd11fbb514b64fdab26cf",
       "git_blob": "1c0a663c068f82100e6082eda43ec69d9fd61b5a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher/_data/options.xml",
@@ -727,7 +727,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher/_data/options.xml",
       "sha256": "437d1807f2c882ed0f67a5e33f053ad5c1ec592e110ed80dc75f3432759470c2",
       "git_blob": "5b5c2c13e30d4ed4859de7a33d41185956f5cb27",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher/_data/routes.xml",
@@ -735,7 +735,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher/_data/routes.xml",
       "sha256": "88f93e20cee434773ef95088fabe938d3defd3d979c454742cddd35288e5b956",
       "git_blob": "46ddc12f891e5368bb5ff8ea8b8010374b3f8139",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher/_data/template_modifications.xml",
@@ -743,7 +743,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher/_data/template_modifications.xml",
       "sha256": "54ced125f9b40125de657d5a5815e9ca8dcfc88a7abf0a59a511a934fd272ebf",
       "git_blob": "25f0156427dd4efc1e8a9f1ba2f2777b5229c1a2",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher/_data/templates.xml",
@@ -751,7 +751,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher/_data/templates.xml",
       "sha256": "eae6ec961f1b4dd195682acbdc147ce2b0deaf153b2cb39bd49cdab5d53f885d",
       "git_blob": "3b125e894ee322f4a5fc1f15dca7aebd23828274",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher/addon.json",
@@ -759,7 +759,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher/addon.json",
       "sha256": "23cb73852b1e824e76199880658f4199bc337ddcafc7edd67b04de560daea6de",
       "git_blob": "078f20967daa998a577446d63684e68a045bb025",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/xenforo/AdsOS4-Publisher/i18n/packs.json",
@@ -767,7 +767,7 @@
       "source_path": "src/plugins/xenforo/AdsOS4-Publisher/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/zblog/adsos4_publisher.zip",
@@ -775,7 +775,7 @@
       "source_path": "src/plugins/zblog/adsos4_publisher.zip",
       "sha256": "eea635fac88b35d16ac9e778853b50ca130bd2103fde03e2cbc8392f53c1bf47",
       "git_blob": "ad1496ce333e8aba1bd7d83417fd7029d5da064a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/zblog/adsos4_publisher/LICENSE",
@@ -783,7 +783,7 @@
       "source_path": "src/plugins/zblog/adsos4_publisher/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/zblog/adsos4_publisher/i18n/packs.json",
@@ -791,7 +791,7 @@
       "source_path": "src/plugins/zblog/adsos4_publisher/i18n/packs.json",
       "sha256": "1e230824885be0d9462cb5eaac29e0cda291371b43c4224b02f4b8dd628817e3",
       "git_blob": "ff5fca12c0fb2138b5a320d75ca7a158970d602b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/zblog/adsos4_publisher/include.php",
@@ -799,7 +799,7 @@
       "source_path": "src/plugins/zblog/adsos4_publisher/include.php",
       "sha256": "2f1563a1a8a3fb5e93b234a2b43bbbf96c8d9a6c0f3a8f589db444cf9b694def",
       "git_blob": "640ce64b27c77ee178d2c2f1451c4eba0860b330",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/zblog/adsos4_publisher/main.php",
@@ -807,7 +807,7 @@
       "source_path": "src/plugins/zblog/adsos4_publisher/main.php",
       "sha256": "8be5d740341d4da215d15e42a8c6e8ad75dd914129c4b8f1d516313106902317",
       "git_blob": "dd06041ab31a7793aaf94e3722e5b4908821cd9c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/plugins/zblog/adsos4_publisher/plugin.xml",
@@ -815,7 +815,7 @@
       "source_path": "src/plugins/zblog/adsos4_publisher/plugin.xml",
       "sha256": "c2c46ce815d27184dccb0623c0686aa574cc8d1f1230996b63f46a7ae3f2e8df",
       "git_blob": "28480df79fd4fda59f1b08d2a81cbb7984da7f58",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/alipay/README.md",
@@ -823,7 +823,7 @@
       "source_path": "src/sdks/alipay/README.md",
       "sha256": "1cdf2d791f5de0e6d84c753cae8b89f17609f39e4f17abb8876cdaa9656b460c",
       "git_blob": "c2ead6f6182465dc70f33bbeaadf8a8646e67d53",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/alipay/index.js",
@@ -831,7 +831,7 @@
       "source_path": "src/sdks/alipay/index.js",
       "sha256": "7892357016e9cd7bc937dc516eb9283a62937ec38ff45b3c3cd827d5c39ac8dd",
       "git_blob": "a40d4482b587c4d76ba6663a1e990ad5064c012d",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/alipay/package.json",
@@ -839,7 +839,7 @@
       "source_path": "src/sdks/alipay/package.json",
       "sha256": "8ff54ce4ff281539f4924a3016a3d46e75e8d490d3b762167f4ec337145dfc63",
       "git_blob": "256cdfbb3badb342cbfaf1efafe80eb03f74117f",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/LICENSE",
@@ -847,7 +847,7 @@
       "source_path": "src/sdks/android/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/README.md",
@@ -855,7 +855,7 @@
       "source_path": "src/sdks/android/README.md",
       "sha256": "562204b9b85c9d20eeaa0f3e29e58cf43e171060265d1143c4d34d2e61a012ee",
       "git_blob": "ae82d5564c4b632dfaba4e6c1666d49ad81ff1d1",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/build.gradle.kts",
@@ -863,7 +863,7 @@
       "source_path": "src/sdks/android/build.gradle.kts",
       "sha256": "e497aa1bc94e1e17b97e08a1a6cdd3d7d1e5f6f9c7e77c12596de1e65758d01d",
       "git_blob": "81b6eaafc31557e521c1218bdfae8bc30b40ff6b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/consumer-rules.pro",
@@ -871,7 +871,7 @@
       "source_path": "src/sdks/android/consumer-rules.pro",
       "sha256": "b25995b2f01a0375f9db330306a6cc356be89bc8ac9212974678f3cc7774b3ee",
       "git_blob": "13869acc8161e91d9c9ee5134326f0b3fdb30360",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/gradle.properties",
@@ -879,7 +879,7 @@
       "source_path": "src/sdks/android/gradle.properties",
       "sha256": "198cfb414a6067fc813ba6dd9d8d927a5d9bd005567dc4bba8784a8deec518b9",
       "git_blob": "344ead5cef7da31ebb80c3d996c5f4c44a2f0460",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/settings.gradle.kts",
@@ -887,7 +887,7 @@
       "source_path": "src/sdks/android/settings.gradle.kts",
       "sha256": "99376ae9aa3cc7b531789ad234a53f7164119f923e8595eed86d50855af93d9d",
       "git_blob": "5295580166db407ffa3677d96b4f7cd82e9672b8",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/androidTest/java/io/adsos/sdk/AdsosEmulatorApp8StylesTest.kt",
@@ -895,7 +895,7 @@
       "source_path": "src/sdks/android/src/androidTest/java/io/adsos/sdk/AdsosEmulatorApp8StylesTest.kt",
       "sha256": "614e8d511b2fd82e45014435439f11cdad18ccf66265623cdb5cb8f518ad3f81",
       "git_blob": "7aebd30911a89f592f1db9f6406e90d3cc7c911d",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosBannerView.kt",
@@ -903,7 +903,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosBannerView.kt",
       "sha256": "c99d09a79b73f40a5c5ce36ed0cad8264bcf72595508d0e7f3000ef60cf4fc03",
       "git_blob": "d3623c54536a74f81da7ffb05a06f56ef433b624",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosClient.kt",
@@ -911,7 +911,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosClient.kt",
       "sha256": "ff7e849d807ce4fa3bf36c06ae8e66b3588a18d326eaf8093172b4fad7a9b855",
       "git_blob": "2d311d62d804e13af5bda2511ee697eb3f882fbd",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosCryptoEnvelope.kt",
@@ -919,7 +919,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosCryptoEnvelope.kt",
       "sha256": "2d1e674d93d2519ed487c6ba69df4232f9707ad894e182e7a47f19f5d02a657c",
       "git_blob": "fc19070efbaaee47267245babbed7ce535fff38a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosDeviceIntegrity.kt",
@@ -927,7 +927,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosDeviceIntegrity.kt",
       "sha256": "cab5300ed33f8074dba6a112cf9383f87e8d870eb1f83c5e03ec22c618edf428",
       "git_blob": "8fc427eec9d1a36aaea983f3b0be56f51c63c5f1",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosInterstitialAd.kt",
@@ -935,7 +935,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosInterstitialAd.kt",
       "sha256": "66f468cf677e7a747ee47608426891c9e1add7efa1729b8c504aa73fc063b026",
       "git_blob": "a91afcb6123b3e3083083c4d666ad6a8c654b524",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosNativeAdView.kt",
@@ -943,7 +943,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosNativeAdView.kt",
       "sha256": "162aefe4dc4823d96fa6a86ffb76fb5602999d72876762fc8ef5bec42f72e41f",
       "git_blob": "9cdeba0edb68613fed943a7ad841ccafb4cd49bb",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosPlayIntegrity.kt",
@@ -951,7 +951,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosPlayIntegrity.kt",
       "sha256": "58391dcf0a76f2aacdc90da9a379f34022bd4ebab1b7a47009a1594221ed4e4a",
       "git_blob": "bbf529864f3be307411a441bfeb69d1e81181397",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosRewardedAd.kt",
@@ -959,7 +959,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosRewardedAd.kt",
       "sha256": "a2edd78227f5e760539be9a011468c817f14926c8f421b8264cc07404699284a",
       "git_blob": "e1c876939cf6d8182344a9502c15e20b4ece6d96",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/main/java/io/adsos/sdk/AdsosStyleTokens.kt",
@@ -967,7 +967,7 @@
       "source_path": "src/sdks/android/src/main/java/io/adsos/sdk/AdsosStyleTokens.kt",
       "sha256": "909d96fdbe716211a1eca2e23208bef1f3cd8d854c1545ef3a7badb17f3ac05e",
       "git_blob": "73708ec6c38eea85c7fff99ebc681d855932ad5c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/test/java/io/adsos/sdk/AdsosClientTest.kt",
@@ -975,7 +975,7 @@
       "source_path": "src/sdks/android/src/test/java/io/adsos/sdk/AdsosClientTest.kt",
       "sha256": "01cf0d2ca71fb4ab864758162d8f8de6937ef8b6131213d39aaa4c53556e4024",
       "git_blob": "0d8ac9db82e8df09ea004d7217731cc8659146b4",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/test/java/io/adsos/sdk/AdsosCommercialUiTest.kt",
@@ -983,7 +983,7 @@
       "source_path": "src/sdks/android/src/test/java/io/adsos/sdk/AdsosCommercialUiTest.kt",
       "sha256": "4fd5a7bf6555d41555f7e3e50c018bcc7871b8ad3d4176b16b851c0eab8a7ba9",
       "git_blob": "d18a8753b2cd9ff9e85e3ccf017ed62783ceaa97",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/android/src/test/java/io/adsos/sdk/AdsosCryptoAndIntegrityTest.kt",
@@ -991,7 +991,7 @@
       "source_path": "src/sdks/android/src/test/java/io/adsos/sdk/AdsosCryptoAndIntegrityTest.kt",
       "sha256": "c6d9d1b78f7a15016f144d38711bd8b4d6bf91e4ae68705f9eff4ff6a809af0b",
       "git_blob": "67d92249619ccadb3d9a48ce3c465e129b8d03ec",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/android-checklist.md",
@@ -999,7 +999,7 @@
       "source_path": "src/sdks/checklists/android-checklist.md",
       "sha256": "45f836dfc98292dea743b5dc382bc826b6961fd46cfa2b33b6c6d30d0ed3b2a4",
       "git_blob": "5ea647a901b565970df991d5d4daba5519e9e175",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/cocos-creator-checklist.md",
@@ -1007,7 +1007,7 @@
       "source_path": "src/sdks/checklists/cocos-creator-checklist.md",
       "sha256": "8008af1fc087c0c395e812367280b04141955768fbd92ae5c0e7b3e5e60e351a",
       "git_blob": "0e4422abcd4723002db6622ccdcab0a2fb9b266b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/flutter-checklist.md",
@@ -1015,7 +1015,7 @@
       "source_path": "src/sdks/checklists/flutter-checklist.md",
       "sha256": "805cc641d1f16fbe3aa91e03fe710fad2c26701767da0b221366b142a0fb1a1a",
       "git_blob": "eff3fa6343c4715b045083a94690369b6da13c7e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/ios-checklist.md",
@@ -1023,7 +1023,7 @@
       "source_path": "src/sdks/checklists/ios-checklist.md",
       "sha256": "c2cae500defc27db1dff84bef8ef11f0ce0806e5326aaebe46fece6905ed72db",
       "git_blob": "944964ae6993a87b32d4fa8b2096fa3d9be5b626",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/miniprogram-alipay-checklist.md",
@@ -1031,7 +1031,7 @@
       "source_path": "src/sdks/checklists/miniprogram-alipay-checklist.md",
       "sha256": "4c8e1adc3ecce5ae5dec24251e8f8d3bcf520312f9226e73536f159efe39cfe4",
       "git_blob": "067b8a65b037ef8bcfd6f197b6670deb42b7c495",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/miniprogram-douyin-checklist.md",
@@ -1039,7 +1039,7 @@
       "source_path": "src/sdks/checklists/miniprogram-douyin-checklist.md",
       "sha256": "be23b29d53920a95c5adaff05bb2e3823f454df9dec6ba9a4c036cc748da274c",
       "git_blob": "59cb4219a0c563b14c63e744ce88d307ecf99b94",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/miniprogram-wechat-checklist.md",
@@ -1047,7 +1047,7 @@
       "source_path": "src/sdks/checklists/miniprogram-wechat-checklist.md",
       "sha256": "59401e4d689358df949ee81c43d4b9a8e73c449e6d11f7f1de1bcff853ab83de",
       "git_blob": "05318e2263bf70bd647212987f6bb27610bf94ca",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/react-native-checklist.md",
@@ -1055,7 +1055,7 @@
       "source_path": "src/sdks/checklists/react-native-checklist.md",
       "sha256": "3d2747090d20f283180ec616530339fae8e6a161e6ac12692d88dd95c97b4cc7",
       "git_blob": "a30a0f7e5269a63c00dfb853a6345c1e98dd0457",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/uni-app-checklist.md",
@@ -1063,7 +1063,7 @@
       "source_path": "src/sdks/checklists/uni-app-checklist.md",
       "sha256": "10648eb1ad11956d0187267876fd932664d7fc2ad1dc7079f2ae4d03a09d02b6",
       "git_blob": "30d2a7f34750c1db28c5c467954f6a18cea89a01",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/checklists/unity-checklist.md",
@@ -1071,7 +1071,7 @@
       "source_path": "src/sdks/checklists/unity-checklist.md",
       "sha256": "979984244ffec02179b94649765fb987ea82d6c5f92440e561af0be244797eed",
       "git_blob": "91db388df93cedeff9865b5c8635108232b260e3",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/LICENSE",
@@ -1079,7 +1079,7 @@
       "source_path": "src/sdks/cocos-creator/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/package.json",
@@ -1087,7 +1087,7 @@
       "source_path": "src/sdks/cocos-creator/package.json",
       "sha256": "e0aee7429022831efc555e55afe47801d0d4eaa1a4e5f2655a3cb744e4dcb912",
       "git_blob": "fe0c998fc130063b20472a21e894f5a2f75f419c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/src/AdsosBannerView.ts",
@@ -1095,7 +1095,7 @@
       "source_path": "src/sdks/cocos-creator/src/AdsosBannerView.ts",
       "sha256": "92d8727f0a8f8a6e3e09655f5e26a494763d985a6841f0cde8db2eb0ae4fb788",
       "git_blob": "9b899e56235d2386d79bfd57ce8a2c103ad8a329",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/src/AdsosClient.ts",
@@ -1103,7 +1103,7 @@
       "source_path": "src/sdks/cocos-creator/src/AdsosClient.ts",
       "sha256": "85a1f7f9884730e70911e17eba75e7338100cfc02feaf17fe91ace58e9a2374c",
       "git_blob": "a7e8918798770df9f4e2451e1c7fd8eb97a198ce",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/src/AdsosInterstitialAd.ts",
@@ -1111,7 +1111,7 @@
       "source_path": "src/sdks/cocos-creator/src/AdsosInterstitialAd.ts",
       "sha256": "92f3de16348232bda672aa05733254b345663647b85f966d3b050a28fa683f8a",
       "git_blob": "d54662cd8715ea46f16a772ca95fa3a0566d1ac2",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/src/AdsosNativeAdView.ts",
@@ -1119,7 +1119,7 @@
       "source_path": "src/sdks/cocos-creator/src/AdsosNativeAdView.ts",
       "sha256": "b9a4ae72ec960aaeb402c84485ef9ff05c44d572e7b3ac8e239e82729173d095",
       "git_blob": "355b4239d1faf4cef610527712d3d5b84ad4ac2e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/src/AdsosRewardedAd.ts",
@@ -1127,7 +1127,7 @@
       "source_path": "src/sdks/cocos-creator/src/AdsosRewardedAd.ts",
       "sha256": "1ba21df02338858e9ff286f9a74ab90f29d1c61d13fcff1ce0b463a95ea74452",
       "git_blob": "3143399d29482fe55603480591083248346f850c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/test/client.test.ts",
@@ -1135,7 +1135,7 @@
       "source_path": "src/sdks/cocos-creator/test/client.test.ts",
       "sha256": "8804c90b1abb542f1377c7da7db990abd33d9462fbf0c63d9c57ce88dea4e6c9",
       "git_blob": "749b3f931755545866a64860044c56e539791727",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos-creator/tsconfig.json",
@@ -1143,7 +1143,7 @@
       "source_path": "src/sdks/cocos-creator/tsconfig.json",
       "sha256": "19a926bd1de4eb295be263b691f70a8b850f6e24d9b34babd4e18368ca206212",
       "git_blob": "d473224a8d48c88f6c182202d511f6f404bc7cf7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos/README.md",
@@ -1151,7 +1151,7 @@
       "source_path": "src/sdks/cocos/README.md",
       "sha256": "f78731af2e3812e92a4e3c00494395ab27add18c91ed1a1ce25130907c6ded9a",
       "git_blob": "bffa20fc043b5135d60c983e15718e6280b32097",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos/package.json",
@@ -1159,7 +1159,7 @@
       "source_path": "src/sdks/cocos/package.json",
       "sha256": "9447b1b3780583b35f2e9475da3aaaac4b408499fad00f31484cc274b30fdfb3",
       "git_blob": "ea856f636622b97644cc4b6d085e84e6f6a9f268",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/cocos/src/AdsosCocosAdapter.ts",
@@ -1167,7 +1167,7 @@
       "source_path": "src/sdks/cocos/src/AdsosCocosAdapter.ts",
       "sha256": "fcdd26ddb075dce7b95076b2d17e9264056b680deba58ac2a02b53345948dbca",
       "git_blob": "f8bb3beff625cae72d7610133c39ccfb616cc2ea",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/douyin/README.md",
@@ -1175,7 +1175,7 @@
       "source_path": "src/sdks/douyin/README.md",
       "sha256": "e3102afb63e7d4ec90713d62d912aa9fd393df3d96b949704b2c0144101c83a2",
       "git_blob": "a2046def782c77e1c571450aee53907cb75152bb",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/douyin/index.js",
@@ -1183,7 +1183,7 @@
       "source_path": "src/sdks/douyin/index.js",
       "sha256": "556259b57dfcfe1aa440d4473246dca688c96168d5b98acccc084bb244697509",
       "git_blob": "529191b236a6d3d4ee21eb5b14afcd7122877516",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/douyin/package.json",
@@ -1191,7 +1191,7 @@
       "source_path": "src/sdks/douyin/package.json",
       "sha256": "dc82f156b438692c5d4362595cb2b70b337f61407244472e06b7e885921aa788",
       "git_blob": "a5347324bd73f956ef3fca2a6dda3e9319515692",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/examples/README.md",
@@ -1199,7 +1199,7 @@
       "source_path": "src/sdks/examples/README.md",
       "sha256": "45aaceef26a66e4167f315846ccc2111926604999a0a5a3ee5c074095c3e1162",
       "git_blob": "04a5256d16fb33c00587b111511f4903de3fe074",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/examples/l1-editorial-dark-theme.json",
@@ -1207,7 +1207,7 @@
       "source_path": "src/sdks/examples/l1-editorial-dark-theme.json",
       "sha256": "d87481b448271376220931e084a709d8888c33f44a03635fbe363b9b9e9db243",
       "git_blob": "c844b605561c0618d52206e624c6d411ec36e3c8",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/examples/l2-cross-platform-native-card.json",
@@ -1215,7 +1215,7 @@
       "source_path": "src/sdks/examples/l2-cross-platform-native-card.json",
       "sha256": "9c8ac12cca3dfa7c4f53f972a482ef914962b2aa3e66b9db7fc3c33de70a92c6",
       "git_blob": "2c49c90e24f25118495526bebfcc47545394134f",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/examples/l3-sandboxed-interactive-card/adsos-ad-style.json",
@@ -1223,7 +1223,7 @@
       "source_path": "src/sdks/examples/l3-sandboxed-interactive-card/adsos-ad-style.json",
       "sha256": "3e318f89a6ee73e09e749ed43e3cb9a0c57b0d1d7f80c45e437e78fb8df604b8",
       "git_blob": "4b1284aa21b522b450728a7794305f6300e5b5a6",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/examples/l3-sandboxed-interactive-card/web/index.html",
@@ -1231,7 +1231,7 @@
       "source_path": "src/sdks/examples/l3-sandboxed-interactive-card/web/index.html",
       "sha256": "7fa9d97fbedea3feeea9ff6079ee0c51b8f8fce4560ca8f7bb9bfb66dee65f2a",
       "git_blob": "09010f73069369d08fde08e76abcbd3e3afd62b8",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/examples/l3-sandboxed-interactive-card/web/style.css",
@@ -1239,7 +1239,7 @@
       "source_path": "src/sdks/examples/l3-sandboxed-interactive-card/web/style.css",
       "sha256": "2ec89fdc7cdabc942bb1027a4209fb9c4b3241b3516e7d1ef5df5a3846d17ac7",
       "git_blob": "3dcbebff02b19a03207ce34282555a7f1fdbd467",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/examples/multi-platform-quickstart.md",
@@ -1247,7 +1247,7 @@
       "source_path": "src/sdks/examples/multi-platform-quickstart.md",
       "sha256": "d51f36d02765e133014c73b37d5f7fcb32488a96b8228744a1ec8bd6c3594ace",
       "git_blob": "837f52cd5e0bdd2a46cf3549b819db53382f0eb5",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/examples/web-revive-ins-auto-spc.html",
@@ -1255,7 +1255,7 @@
       "source_path": "src/sdks/examples/web-revive-ins-auto-spc.html",
       "sha256": "69b1e42af6ddfa1094c30e5d73b4a7676fb5d984f6cd3a03a3ac05dcbd395061",
       "git_blob": "e7a0444a91a6e302bd36df42ade69a408d1621d7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/LICENSE",
@@ -1263,7 +1263,7 @@
       "source_path": "src/sdks/flutter/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/lib/adsos.dart",
@@ -1271,7 +1271,7 @@
       "source_path": "src/sdks/flutter/lib/adsos.dart",
       "sha256": "a144debd4ec2c919766634f0b6795f8059702f4fc9ec00855e82f7c46a380315",
       "git_blob": "396c3e7dafab7c5ce4ca4dec0aee6794c5ae0f4f",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/lib/adsos_banner.dart",
@@ -1279,7 +1279,7 @@
       "source_path": "src/sdks/flutter/lib/adsos_banner.dart",
       "sha256": "c04ffc431bb6797f9bb1e702738d5803e4ce0e957c18843b7fc45bb35a35b2e4",
       "git_blob": "f2d9d145a4585daf97193edb769796dff68f24d4",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/lib/adsos_interstitial_ad.dart",
@@ -1287,7 +1287,7 @@
       "source_path": "src/sdks/flutter/lib/adsos_interstitial_ad.dart",
       "sha256": "07aa64e6bed94a2f6695d5a734184dd1794eed8a4e998eea6d0b0108057d1430",
       "git_blob": "334865fdd28b7b9ab46f316960c823682585f2ee",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/lib/adsos_native_ad.dart",
@@ -1295,7 +1295,7 @@
       "source_path": "src/sdks/flutter/lib/adsos_native_ad.dart",
       "sha256": "75721cb3d37a06078b9c0f2d0485061fb8bd0fbf6fe07ffcd1e5231992a50ba0",
       "git_blob": "46a7a0a1a189ab65cb4df91bb1d28df8cb44c192",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/lib/adsos_rewarded_ad.dart",
@@ -1303,7 +1303,7 @@
       "source_path": "src/sdks/flutter/lib/adsos_rewarded_ad.dart",
       "sha256": "6529866c377c3744b3d917bca9aff93b8e58acf13581c4e576ed5e1022e2105a",
       "git_blob": "57f7d1feb3b7b2ed17be2db47fce0473283aba0b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/lib/adsos_security_bridge.dart",
@@ -1311,7 +1311,7 @@
       "source_path": "src/sdks/flutter/lib/adsos_security_bridge.dart",
       "sha256": "1706e538b2c80873288076ff17edaa3f151f09c3ecb4c8c3ffffdce691e5ef02",
       "git_blob": "6af298cc5a6442b8820f06577acd51ebec8bce59",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/lib/adsos_style.dart",
@@ -1319,7 +1319,7 @@
       "source_path": "src/sdks/flutter/lib/adsos_style.dart",
       "sha256": "d3e3cfb994a39f53471abde589d301495bd6647ae193eb24a2b5b112751467a7",
       "git_blob": "fb66c00d7bb52fd06448eabb2a43ed9b504fa2bb",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/lib/adsos_widgets.dart",
@@ -1327,7 +1327,7 @@
       "source_path": "src/sdks/flutter/lib/adsos_widgets.dart",
       "sha256": "cdaafe95eda70884c4ad3f468de86209f780350f7d20ee968d0fc989407f0054",
       "git_blob": "4ba792ab5450aaab09b6471922a693f63683e253",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/pubspec.yaml",
@@ -1335,7 +1335,7 @@
       "source_path": "src/sdks/flutter/pubspec.yaml",
       "sha256": "6b2d9283abcdce21eb02cd11de6fe764d5854f6140cd372e881f045196608ca8",
       "git_blob": "cd112ccbbea4a08763ddd23a6669e9b43099d139",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/flutter/test/adsos_test.dart",
@@ -1343,7 +1343,7 @@
       "source_path": "src/sdks/flutter/test/adsos_test.dart",
       "sha256": "db657dec45813818ddba0bd1f6e2247970995d8359669e03bfea16212d0bce40",
       "git_blob": "69715a19a503e6d21bbbc14bdca7d2194054ffce",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/LICENSE",
@@ -1351,7 +1351,7 @@
       "source_path": "src/sdks/ios/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Package.swift",
@@ -1359,7 +1359,7 @@
       "source_path": "src/sdks/ios/Package.swift",
       "sha256": "c0f315056eac761ff3eda27fc238e40ddcce2126b19c075c961e9fe44a5b164d",
       "git_blob": "866c644ee15e283ced1b6e4c9b1d3914d9466112",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosAppAttest.swift",
@@ -1367,7 +1367,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosAppAttest.swift",
       "sha256": "dead4c8131be6d583073ccd0293db15f46469082e6d67cbc57573bb6a036a74d",
       "git_blob": "ef2c44d301d1354412c96f296540155b2a747415",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosBannerView.swift",
@@ -1375,7 +1375,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosBannerView.swift",
       "sha256": "6152aed45e32f0210bf08d98c640c0eaa54fc158a2dcb7ce7833e34d6d69afa9",
       "git_blob": "bb1d72ed1c5e0dc9889d186904320616655e8a52",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosClient.swift",
@@ -1383,7 +1383,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosClient.swift",
       "sha256": "3313df0fd515745fae30c77443400eaf9c1ce75f41eddaf78a87c3f845a56f5e",
       "git_blob": "9ad113e6fedca96f6537e9e5c6d619ed076baff9",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosCryptoEnvelope.swift",
@@ -1391,7 +1391,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosCryptoEnvelope.swift",
       "sha256": "f84808f4c1dee2c3064a2928f05365b944f2bd367aa958c22d97c43935a0e57d",
       "git_blob": "278dd0baa5c15ba977eb4f264cb80776bd88bc73",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosDeviceIntegrity.swift",
@@ -1399,7 +1399,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosDeviceIntegrity.swift",
       "sha256": "6858a18861fa48ce126338c6f25378f7f2abdf625e3d76bc1ce10076942e7782",
       "git_blob": "11b3bc110ccafc0688924ef92cdef4d4cc5fb330",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosInterstitialAd.swift",
@@ -1407,7 +1407,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosInterstitialAd.swift",
       "sha256": "3385f664eed1d4f780b259504548ef0f4d00c3b216993bbf6003f1a077f66310",
       "git_blob": "061cea1ca3a5ad95b7a230d7b18251c048a3fa80",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosNativeAdView.swift",
@@ -1415,7 +1415,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosNativeAdView.swift",
       "sha256": "ea70118b305bbfcbdd8362d757d4e5bfe7d78e7580777f3fb4586d42f768653d",
       "git_blob": "cbfe202303a95fff5c298f7d5e0a8f1e1d8a7877",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosRewardedAd.swift",
@@ -1423,7 +1423,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosRewardedAd.swift",
       "sha256": "84ce94e243f3a77c2c61e74fd154d7640c21227f9c18d4c27b8be62d8f65ac0b",
       "git_blob": "ce846af71e4fe21294d16a588c8485105f362b75",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Sources/AdsosSDK/AdsosStyleTokens.swift",
@@ -1431,7 +1431,7 @@
       "source_path": "src/sdks/ios/Sources/AdsosSDK/AdsosStyleTokens.swift",
       "sha256": "bf33d35f951653f7334cb3a6720c65aad401181466769ffbc73b05f6654634ec",
       "git_blob": "a1f72126d38bef72719b731958f142c7a54a3037",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Tests/AdsosSDKTests/AdsosCryptoAndIntegrityTests.swift",
@@ -1439,7 +1439,7 @@
       "source_path": "src/sdks/ios/Tests/AdsosSDKTests/AdsosCryptoAndIntegrityTests.swift",
       "sha256": "0b9a3ac4873ba7e8df25c7a87c4a6918d7cdebb2e0b377f4963e3d544b56a18e",
       "git_blob": "7eb79ebfebb434a158cdb8978f2201523de9e783",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/ios/Tests/AdsosSDKTests/AdsosSDKTests.swift",
@@ -1447,7 +1447,7 @@
       "source_path": "src/sdks/ios/Tests/AdsosSDKTests/AdsosSDKTests.swift",
       "sha256": "aafad7ef00fe85bb4d0b13b8c91834325d6a7823ec7b2e4587d1c5bd76cccecc",
       "git_blob": "37522c7cf3b9893f167bc5332f21a31f9e7ec19e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/manifest.json",
@@ -1455,7 +1455,7 @@
       "source_path": "src/sdks/manifest.json",
       "sha256": "5ba3a56af21d4cdf7d98d7675f8be35dcc775d3dd5bbbd0b889008f7142eee19",
       "git_blob": "01df3de6909cc5a6a66f1ac71579df209f24e735",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/alipay/LICENSE",
@@ -1463,7 +1463,7 @@
       "source_path": "src/sdks/miniprogram/alipay/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/alipay/components/adsos-ad/adsos-ad.acss",
@@ -1471,7 +1471,7 @@
       "source_path": "src/sdks/miniprogram/alipay/components/adsos-ad/adsos-ad.acss",
       "sha256": "00580c867b2a0bd1154f9e7b98d2ac3e419ab38d84cf183a2b35d6d04878b64c",
       "git_blob": "9870f1e2414d1979c49495e78b05bd88b1d3ed6c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/alipay/components/adsos-ad/adsos-ad.axml",
@@ -1479,7 +1479,7 @@
       "source_path": "src/sdks/miniprogram/alipay/components/adsos-ad/adsos-ad.axml",
       "sha256": "a60cf028ed7449f58261ed1a0dedaa0c0a609ab851f1d0d9156f630f084221c0",
       "git_blob": "9a0aab84419e211104ec5e1055e3049ea54eedf0",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/alipay/components/adsos-ad/adsos-ad.js",
@@ -1487,7 +1487,7 @@
       "source_path": "src/sdks/miniprogram/alipay/components/adsos-ad/adsos-ad.js",
       "sha256": "5daf75b9874719a7fbbe619df7ae959f758f17aae395da1c7a772c2987cc1e1a",
       "git_blob": "239f956f3bc9902af2d63ea7ddc41829b0c7b420",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/alipay/components/adsos-ad/adsos-ad.json",
@@ -1495,7 +1495,7 @@
       "source_path": "src/sdks/miniprogram/alipay/components/adsos-ad/adsos-ad.json",
       "sha256": "3cac147888c7f1804ca5c8fd5aeca071cc29e1a776c6c7c6d52d823c4f568ef3",
       "git_blob": "467ce2945f917ae0035594117b51f5304cdcdfa6",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/alipay/index.js",
@@ -1503,7 +1503,7 @@
       "source_path": "src/sdks/miniprogram/alipay/index.js",
       "sha256": "66809b5c9727bf3e180f3246d9e231dd7bd572e39f6c1c0faac8793208bb4b0b",
       "git_blob": "324598a3e70dc4d870b8f47064f4cbe1bc4ea09a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/alipay/package.json",
@@ -1511,7 +1511,7 @@
       "source_path": "src/sdks/miniprogram/alipay/package.json",
       "sha256": "5694dd4a739a725e1c54081c23057354442d0ebe8c31674273cce1f3c7086785",
       "git_blob": "d4df13deae31d8a9720d4ac0e657056fe8019dc6",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/alipay/test/alipay.test.js",
@@ -1519,7 +1519,7 @@
       "source_path": "src/sdks/miniprogram/alipay/test/alipay.test.js",
       "sha256": "6010040ed57f253835610124e22581375ec8e44d412fc6c5be5e5cab3821997f",
       "git_blob": "fcc0e7c28422fc00514faa325fa6e5d9c089aa83",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/douyin/LICENSE",
@@ -1527,7 +1527,7 @@
       "source_path": "src/sdks/miniprogram/douyin/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/douyin/components/adsos-ad/adsos-ad.js",
@@ -1535,7 +1535,7 @@
       "source_path": "src/sdks/miniprogram/douyin/components/adsos-ad/adsos-ad.js",
       "sha256": "0f010ffa3aec76353fa7683f9541c5a8fd5d8e79798ce10286a47cdaed4fabe2",
       "git_blob": "65d447598e32668bb956918882700b17cf3044c1",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/douyin/components/adsos-ad/adsos-ad.json",
@@ -1543,7 +1543,7 @@
       "source_path": "src/sdks/miniprogram/douyin/components/adsos-ad/adsos-ad.json",
       "sha256": "3cac147888c7f1804ca5c8fd5aeca071cc29e1a776c6c7c6d52d823c4f568ef3",
       "git_blob": "467ce2945f917ae0035594117b51f5304cdcdfa6",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/douyin/components/adsos-ad/adsos-ad.ttml",
@@ -1551,7 +1551,7 @@
       "source_path": "src/sdks/miniprogram/douyin/components/adsos-ad/adsos-ad.ttml",
       "sha256": "b3c55c4d53a54b836ada857d48dc52da0e122766e963427df72e8698ec6385d9",
       "git_blob": "e587021aa2667675b01ba4ba6ef13840492c6333",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/douyin/components/adsos-ad/adsos-ad.ttss",
@@ -1559,7 +1559,7 @@
       "source_path": "src/sdks/miniprogram/douyin/components/adsos-ad/adsos-ad.ttss",
       "sha256": "00580c867b2a0bd1154f9e7b98d2ac3e419ab38d84cf183a2b35d6d04878b64c",
       "git_blob": "9870f1e2414d1979c49495e78b05bd88b1d3ed6c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/douyin/index.js",
@@ -1567,7 +1567,7 @@
       "source_path": "src/sdks/miniprogram/douyin/index.js",
       "sha256": "afc5c86c7a3c586177fe0d9165c3398cb09863f97eae4d41c7eaffe9028d1cc6",
       "git_blob": "dc0a4c9cda98b809617a4aa8346761090a861a79",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/douyin/package.json",
@@ -1575,7 +1575,7 @@
       "source_path": "src/sdks/miniprogram/douyin/package.json",
       "sha256": "299d31161622e443f021bd502ecf48bf7ef658bf152b3bc3c62c82d148b0d7ac",
       "git_blob": "d51e0c159f9452a1dffc8e5748da4a600dbbf04a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/douyin/test/douyin.test.js",
@@ -1583,7 +1583,7 @@
       "source_path": "src/sdks/miniprogram/douyin/test/douyin.test.js",
       "sha256": "5286a542447d18770fb660dfac2d2c885c0b8d77fc185a13caea864428313cc9",
       "git_blob": "7ad73a041f71938cb38f0edac00f2470d9fcd882",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/wechat/LICENSE",
@@ -1591,7 +1591,7 @@
       "source_path": "src/sdks/miniprogram/wechat/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/wechat/components/adsos-ad/adsos-ad.js",
@@ -1599,7 +1599,7 @@
       "source_path": "src/sdks/miniprogram/wechat/components/adsos-ad/adsos-ad.js",
       "sha256": "8919c550330b2fef178057f417bc7165fbccb668e898b94104d4c80d19d1ac9b",
       "git_blob": "eab3a5d2ceb94982bb03b42d3abbe32c51fc427f",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/wechat/components/adsos-ad/adsos-ad.json",
@@ -1607,7 +1607,7 @@
       "source_path": "src/sdks/miniprogram/wechat/components/adsos-ad/adsos-ad.json",
       "sha256": "035503c1a56d8b4b9227ce8bb9145fbd1ef8ec7dce59e55f9d5d55fb5eb7d566",
       "git_blob": "a89ef4dbeefa01f5cd7971973aa4db6498d139f7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/wechat/components/adsos-ad/adsos-ad.wxml",
@@ -1615,7 +1615,7 @@
       "source_path": "src/sdks/miniprogram/wechat/components/adsos-ad/adsos-ad.wxml",
       "sha256": "53ee92286722167dd691ca259f1f3d48faef939deb96080baef6bb6c14ef0ad7",
       "git_blob": "27aad8d21f67eab2c41896f22261b26ae7b7cf82",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/wechat/components/adsos-ad/adsos-ad.wxss",
@@ -1623,7 +1623,7 @@
       "source_path": "src/sdks/miniprogram/wechat/components/adsos-ad/adsos-ad.wxss",
       "sha256": "00580c867b2a0bd1154f9e7b98d2ac3e419ab38d84cf183a2b35d6d04878b64c",
       "git_blob": "9870f1e2414d1979c49495e78b05bd88b1d3ed6c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/wechat/index.js",
@@ -1631,7 +1631,7 @@
       "source_path": "src/sdks/miniprogram/wechat/index.js",
       "sha256": "8c00779894f85644687e5044a4a33512cd093a2722c1456afdb053cd6b4e9a35",
       "git_blob": "0abb50a63319df5b0aa7f59846c1794f5a50756d",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/wechat/package.json",
@@ -1639,7 +1639,7 @@
       "source_path": "src/sdks/miniprogram/wechat/package.json",
       "sha256": "b028dadc17dc4231c7b4517eff5e39ee9a46a09d334783d12f449567be25ca54",
       "git_blob": "1e9571353ebefcd9108e525285e402c63e75f69a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/miniprogram/wechat/test/wechat.test.js",
@@ -1647,7 +1647,7 @@
       "source_path": "src/sdks/miniprogram/wechat/test/wechat.test.js",
       "sha256": "7bc1bd64095a14d463bf44d11a3ead55f9f873f9111c793e55ff54c7c89c4fe3",
       "git_blob": "f7814847964fa67868d3389a80923fc2efa0fe7a",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/offerwall/README.md",
@@ -1655,7 +1655,7 @@
       "source_path": "src/sdks/offerwall/README.md",
       "sha256": "1d2422a4c32c10411b9ffd8df02b5ced801d4ee624a05838b679d63bcdc6b9de",
       "git_blob": "82317679f3b1d1d95e659c807a18f77bb8cf1e72",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/offerwall/index.js",
@@ -1663,7 +1663,7 @@
       "source_path": "src/sdks/offerwall/index.js",
       "sha256": "79f19c7b2419782842fe2fdc631bdde48ef16c7c2b0798051233150c42f21393",
       "git_blob": "3827027193607ec4c7bcce8a824497b7356ca0d7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/offerwall/package.json",
@@ -1671,7 +1671,7 @@
       "source_path": "src/sdks/offerwall/package.json",
       "sha256": "3b621bb80d52d7f02c6a30fddbce68183803435e20d0a11b9be8063cd8bbceeb",
       "git_blob": "4c8a05ca3f93ad1b9659cb8dbc049fc91438fdb8",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/offerwall/test/offerwall.test.js",
@@ -1679,7 +1679,7 @@
       "source_path": "src/sdks/offerwall/test/offerwall.test.js",
       "sha256": "b35d8a8792b6bd174f7683073a53655a557af4b5a4d873927b6bb188a8c7d70b",
       "git_blob": "20a8bff6a263922f78414f8c9e0cb3920817ba6b",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/LICENSE",
@@ -1687,7 +1687,7 @@
       "source_path": "src/sdks/react-native/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/package.json",
@@ -1695,7 +1695,7 @@
       "source_path": "src/sdks/react-native/package.json",
       "sha256": "a30f16499983ac12ee10cd1371b1696e3f14ae102930f3b7922061576bf006c9",
       "git_blob": "7c515b895cac57683cf806be8681207dee5532f8",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/pnpm-lock.yaml",
@@ -1703,7 +1703,7 @@
       "source_path": "src/sdks/react-native/pnpm-lock.yaml",
       "sha256": "e617ea7e65bad264381b19be452619e9c251986e80b88a6d2c504778117393b0",
       "git_blob": "b07dcecf3c9f7065402d148693deb1391f268605",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/src/banner.tsx",
@@ -1711,7 +1711,7 @@
       "source_path": "src/sdks/react-native/src/banner.tsx",
       "sha256": "5a11bde9c72d7a2217fd76055ca48d34b09d2bd95edd5b7ea4e637aec2681dc0",
       "git_blob": "291629601dfb5df881ec9b2e46acad96f9bd2755",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/src/components.tsx",
@@ -1719,7 +1719,7 @@
       "source_path": "src/sdks/react-native/src/components.tsx",
       "sha256": "8f46e0518bc33bce7595819b33ed971f16b6bc555327e576f4a69546fbc1cb91",
       "git_blob": "0bfc1a66e1200bd45aeb5d78d0bb399daac852da",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/src/index.ts",
@@ -1727,7 +1727,7 @@
       "source_path": "src/sdks/react-native/src/index.ts",
       "sha256": "5b9818ac49cd6467903cceb40e62cd6f2714c653a0de498b9dfcddb84c5f9a45",
       "git_blob": "9976836cfda083394f599125ac852108220d82de",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/src/interstitial-modal.tsx",
@@ -1735,7 +1735,7 @@
       "source_path": "src/sdks/react-native/src/interstitial-modal.tsx",
       "sha256": "40e87ae37b79691c578031d7879cb36dcf02985a0ee4fb6b21c14c6bf8db5a63",
       "git_blob": "fe0901ce69a8e836c5aca8e28e3624ef30c9f6cc",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/src/native-card.tsx",
@@ -1743,7 +1743,7 @@
       "source_path": "src/sdks/react-native/src/native-card.tsx",
       "sha256": "76ae70f82533e1319d7102e57bf566d9a5eb281c4adf83900c066a137c82de0e",
       "git_blob": "a63d29b685c981f2d8f431e3573929b7d2694ca3",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/src/rewarded-modal.tsx",
@@ -1751,7 +1751,7 @@
       "source_path": "src/sdks/react-native/src/rewarded-modal.tsx",
       "sha256": "161ebf694d6118fd6c1b18f4e9e9cf5d52855a68c08d6ec74ca3eb3a999b65d2",
       "git_blob": "1501fe041d2c558900f4bc2547a51c4a97bea549",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/src/security-bridge.ts",
@@ -1759,7 +1759,7 @@
       "source_path": "src/sdks/react-native/src/security-bridge.ts",
       "sha256": "f9f253a28abf0f2c3994025e7e826af0c5cbc70160332064b8a7e3005df5ba74",
       "git_blob": "c613a707a9694068b5e54dfce0b91df0eee4a834",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/test/client.test.ts",
@@ -1767,7 +1767,7 @@
       "source_path": "src/sdks/react-native/test/client.test.ts",
       "sha256": "e05ac662a2f12297fef4752b7b3596e42e7d20408c94e184d13123878320c2f9",
       "git_blob": "66dca853bc6b427492170c962948e3eb57a62bb6",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/react-native/tsconfig.json",
@@ -1775,7 +1775,7 @@
       "source_path": "src/sdks/react-native/tsconfig.json",
       "sha256": "f7fb905fd4fbabdbcf259f0a5998080c6ce306a13ea0aa9e4207339fc534d9c7",
       "git_blob": "86ea91c4e8269ec3312068d3704fbe9558fb3c79",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/smoke/run_sdk_smoke.mjs",
@@ -1783,7 +1783,7 @@
       "source_path": "src/sdks/smoke/run_sdk_smoke.mjs",
       "sha256": "243461d6d0aa4ac64bf457751818d495b20e0fc066ac79b2e23f4f82ce0afad0",
       "git_blob": "496a478d77d0dfef38e15aaa038af39f0f233ee7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/uni-app/LICENSE",
@@ -1791,7 +1791,7 @@
       "source_path": "src/sdks/uni-app/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/uni-app/manifest.json",
@@ -1799,7 +1799,7 @@
       "source_path": "src/sdks/uni-app/manifest.json",
       "sha256": "1de8f004efaf4b5c22f2092fea3282b9742e8c00d2014ad3bf7b7d2c369b2087",
       "git_blob": "39cbdff835c738200db1d5526e0b914ed4c6e6ea",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/uni-app/package.json",
@@ -1807,7 +1807,7 @@
       "source_path": "src/sdks/uni-app/package.json",
       "sha256": "00606a29a9abebf645de6ceaaf03aa8d85b9c24a1db1d6538a57f8a896373bad",
       "git_blob": "0283ebd3155f26a39d59acdd56da6e41908b88c1",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/uni-app/src/adsos-banner.vue",
@@ -1815,7 +1815,7 @@
       "source_path": "src/sdks/uni-app/src/adsos-banner.vue",
       "sha256": "50163d33332bf756d48f1ef6ac8e69aee6a8c621a10746df3f9cd469b63dd264",
       "git_blob": "46a38219813e194358efa4189048831bdfaa6f18",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/uni-app/src/adsos.js",
@@ -1823,7 +1823,7 @@
       "source_path": "src/sdks/uni-app/src/adsos.js",
       "sha256": "b1d623eeb3fa21ead97740cf1686ad9d818e98584b2b1f8b372ea081dd4938dd",
       "git_blob": "bcf7aa5ede690b8423e746563c4e8ad195fd6e42",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/uni-app/test/adsos.test.js",
@@ -1831,7 +1831,7 @@
       "source_path": "src/sdks/uni-app/test/adsos.test.js",
       "sha256": "357a0ba3a654246d66a33784fe1d23a047560923d18ad9cf60b1b3b003feca17",
       "git_blob": "34891b256c2528ada421747d1bc39cceef4f7e47",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/CoreTests/AdsosCoreTests.cs",
@@ -1839,7 +1839,7 @@
       "source_path": "src/sdks/unity/CoreTests/AdsosCoreTests.cs",
       "sha256": "881198e66d797a557038a731f6907119d3f1c207a86e1e1d04c8e36cd74a25bd",
       "git_blob": "737c4b09e1d95e416c2a6a2ffce9b3b74ad2ab36",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/CoreTests/AdsosCoreTests.csproj",
@@ -1847,7 +1847,7 @@
       "source_path": "src/sdks/unity/CoreTests/AdsosCoreTests.csproj",
       "sha256": "9dc9de4e8d93aff3f2455ae4b51f25e0772f6db02165da08bfb38aaf26e597b5",
       "git_blob": "4546de35e11a1a5b8886008159eeaf5e7f71ec08",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/CoreTestsNetStandard21/AdsosCoreLibNetStandard21.csproj",
@@ -1855,7 +1855,7 @@
       "source_path": "src/sdks/unity/CoreTestsNetStandard21/AdsosCoreLibNetStandard21.csproj",
       "sha256": "236030fcc04efa77f9e4af795aa5fabb6295c901a72bc698cc5c688e93802516",
       "git_blob": "056e19c03a7d8ba4d857a8c50493b9aa3453c638",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/LICENSE",
@@ -1863,7 +1863,7 @@
       "source_path": "src/sdks/unity/LICENSE",
       "sha256": "d33ab4a4538bb8755710bc09467ef84b50428a87b7661c1593fb206ce5c013b0",
       "git_blob": "19dabced3970b87ea5606f1191aea0d69b06470e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Plugins/iOS/AdsosDeviceIntegrity.mm",
@@ -1871,7 +1871,7 @@
       "source_path": "src/sdks/unity/Plugins/iOS/AdsosDeviceIntegrity.mm",
       "sha256": "619a614550976db202e89381972fd84647db617b8ffd027a1908d942357a269d",
       "git_blob": "757de331b75dbe52f777c260191f72f064def1fb",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/AdsosBannerView.cs",
@@ -1879,7 +1879,7 @@
       "source_path": "src/sdks/unity/Runtime/AdsosBannerView.cs",
       "sha256": "642a823f6e8d97416f634eafa7aa065f91d8479475a85b83ec36b0396a7cc435",
       "git_blob": "adcda134d558377033b17322bd0fa2a45991f279",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/AdsosClient.cs",
@@ -1887,7 +1887,7 @@
       "source_path": "src/sdks/unity/Runtime/AdsosClient.cs",
       "sha256": "73d4e7462024adb3a812e01be12fcd358256cc72f799feeaaa1d70069e8e44f6",
       "git_blob": "7ed1f727f519ee5829f548fdcac7b3a8bd8ab4b8",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/AdsosInterstitialAd.cs",
@@ -1895,7 +1895,7 @@
       "source_path": "src/sdks/unity/Runtime/AdsosInterstitialAd.cs",
       "sha256": "cb622a9c3b3b27a7c145f4dd5505cfdcdd856f63c1f8f7c91af77ae825f4b066",
       "git_blob": "2d1c0cc51a3433a6bd755f373d4c2403347d79d6",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/AdsosNativeAdView.cs",
@@ -1903,7 +1903,7 @@
       "source_path": "src/sdks/unity/Runtime/AdsosNativeAdView.cs",
       "sha256": "75d0540ec0d86cfab1ab2e48876a6a6b48c4fe326f6f4d22f414ff1eac2c143c",
       "git_blob": "8d797415f7441fbdb6f712379d296bb93baad43e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/AdsosRewardedAd.cs",
@@ -1911,7 +1911,7 @@
       "source_path": "src/sdks/unity/Runtime/AdsosRewardedAd.cs",
       "sha256": "2365071eeb2d1bcc7bbb5f6a62945cc0a7e3112ec734e7b5a9c6a9dfae5073af",
       "git_blob": "0df15a4816e571a64050ef4f6d04aa4909a2fee9",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/AdsosSDK.asmdef",
@@ -1919,7 +1919,7 @@
       "source_path": "src/sdks/unity/Runtime/AdsosSDK.asmdef",
       "sha256": "b2e1a468dcca36cef0f727f7c35c82a4d80424aa14fc45501ee3a35548b96a3e",
       "git_blob": "5c5efdcdf9a15ef190e3884a0fc85241375a5e96",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/AdsosStyleTokens.cs",
@@ -1927,7 +1927,7 @@
       "source_path": "src/sdks/unity/Runtime/AdsosStyleTokens.cs",
       "sha256": "9275b9db18ab48f96933fc202f8422107eef0ebe0df6835b7479291443e61560",
       "git_blob": "cbbe968cac01c5ffa83d0a95706305e67b0d6851",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/Core/AdsosCore.cs",
@@ -1935,7 +1935,7 @@
       "source_path": "src/sdks/unity/Runtime/Core/AdsosCore.cs",
       "sha256": "befff50bdfd5c163d68b460d8da96fc511aa0e601794935d1e663e0d2ca64869",
       "git_blob": "d51f43e41e7942e624b55a0bbb8a3bbe4c994800",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/Core/AdsosCryptoEnvelope.cs",
@@ -1943,7 +1943,7 @@
       "source_path": "src/sdks/unity/Runtime/Core/AdsosCryptoEnvelope.cs",
       "sha256": "d3bbc7bc3a8e9af6259ab008befce4ffeb3e040b93a08f9d7174062c1c309c6a",
       "git_blob": "9d23776a74f752a571d2c67c6d9b5e06a962fb40",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/Core/AdsosDeviceIntegrity.cs",
@@ -1951,7 +1951,7 @@
       "source_path": "src/sdks/unity/Runtime/Core/AdsosDeviceIntegrity.cs",
       "sha256": "df91e7fc7c7b307b33696c409816a1a4033a5d3415a6e71f138bf1469e5eb30a",
       "git_blob": "301b332ea5c12dee3561d3d275354d4aeb235d7e",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/Runtime/Core/AdsosStyleTokens.cs",
@@ -1959,7 +1959,7 @@
       "source_path": "src/sdks/unity/Runtime/Core/AdsosStyleTokens.cs",
       "sha256": "bbbd342223e05cd7352d19fd82a14311e498939d5a5354ae0d78d6d67be133de",
       "git_blob": "371c34da24232d5e579b8450d08a5d898a73425d",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/unity/package.json",
@@ -1967,7 +1967,7 @@
       "source_path": "src/sdks/unity/package.json",
       "sha256": "8ea257c2c553a612b92eaf1e86c122c844cbc78095988537b5c2432ec02b83d7",
       "git_blob": "dc269c8519d096f464ac95367de54fb8dbbbb9c7",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/wechat/README.md",
@@ -1975,7 +1975,7 @@
       "source_path": "src/sdks/wechat/README.md",
       "sha256": "0d9ef7af13560f6619c7c196200ae49d3d4e45e4a088a4be583a887afabb11a8",
       "git_blob": "467fae1a732e54db5bdda98ad3d5c98c17486a51",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/wechat/index.js",
@@ -1983,7 +1983,7 @@
       "source_path": "src/sdks/wechat/index.js",
       "sha256": "3877d870b41c503e00121420d02fc5d0c2b7e4c2b5cc1141fdd6f4f68043276b",
       "git_blob": "049a12764649316a9a1000da55ecd3e890db757c",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/sdks/wechat/package.json",
@@ -1991,7 +1991,7 @@
       "source_path": "src/sdks/wechat/package.json",
       "sha256": "73d8443e6a56decb657513e4501557fcc24ab097f50c4a65574c73904cbf1a7c",
       "git_blob": "4c37aced8001d38d40b2957f1999dcc3c74238a8",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos-cmp.js",
@@ -1999,7 +1999,7 @@
       "source_path": "src/websdk/assets/adsos-cmp.js",
       "sha256": "8f215a249ff77ad7ba0f96929e5a4ca2e1d842661d17d03eaa3a098b0db5091c",
       "git_blob": "6dd026fc3793e5c3890df2e7b33caf9ad1e657da",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos-lp.js",
@@ -2007,7 +2007,7 @@
       "source_path": "src/websdk/assets/adsos-lp.js",
       "sha256": "9927f443d0ced15150468396cd86bced3b3b5672481bd3044e4ef438f1a4fa18",
       "git_blob": "76389075488970f6b3dbf4ed5b2722f9216475e9",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos-prebid-adapter.js",
@@ -2015,7 +2015,7 @@
       "source_path": "src/websdk/assets/adsos-prebid-adapter.js",
       "sha256": "282217737339ddfc38f53752bbea13aaacc76aae3f972fdfaf32b0fd27593361",
       "git_blob": "e659d21e47406e56869993f232a6d3807ac969fe",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos-rt.js",
@@ -2023,7 +2023,7 @@
       "source_path": "src/websdk/assets/adsos-rt.js",
       "sha256": "54f2bd603890ff4bd0a46281867d1fa62f7d15ea11a1723f7d1f294f342f5335",
       "git_blob": "b650d2b6427091fb5f40b69ab7b9235313573046",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos-sw.js",
@@ -2031,7 +2031,7 @@
       "source_path": "src/websdk/assets/adsos-sw.js",
       "sha256": "b759cfeb4fc8dd31a83b5f838eac7573233803ae9fafa25fe213620d293c9525",
       "git_blob": "62d723350e944395c4f91a12b9dafc8d37d60c11",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos-vast.js",
@@ -2039,7 +2039,7 @@
       "source_path": "src/websdk/assets/adsos-vast.js",
       "sha256": "477614e6ea680dfe2197092adbae47bbdae668042a0cc0465d7010e168bc88df",
       "git_blob": "263b09e6222c9ab2eec7fb0d053abe769251ed26",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos-verify-wrapper.js",
@@ -2047,7 +2047,7 @@
       "source_path": "src/websdk/assets/adsos-verify-wrapper.js",
       "sha256": "e0208c76ef01e1392c27f682ba490486dd59acf23b3df0348b0a646b3c863d1a",
       "git_blob": "33df7da03da33f4057044935e6ff5b91f2106ba2",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos.js",
@@ -2055,7 +2055,7 @@
       "source_path": "src/websdk/assets/adsos.js",
       "sha256": "3984aedba50d63e2a08c88a0de7ff65d6c0466af8343a8e57b25f1b782c97468",
       "git_blob": "67b0244c0e9d78de4785fde3787c9d399fcc8f82",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos4-embed.js",
@@ -2063,7 +2063,7 @@
       "source_path": "src/websdk/assets/adsos4-embed.js",
       "sha256": "222c20192312324de5ed05c7f59f4ea00b50d678f7be6e4556a8346fb55ae86f",
       "git_blob": "dfb75c39e9e747b414b9c53a93f4602ddabe5dc4",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsos4-universal.js",
@@ -2071,7 +2071,7 @@
       "source_path": "src/websdk/assets/adsos4-universal.js",
       "sha256": "2ae502ef728b94b6f9e1a2c698fcb80484344b48caa5c8936ad7e5d11ffe2f8f",
       "git_blob": "25232349cbef8cb6993caff9d13dbae2bbbe5d04",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     },
     {
       "path": "v4/websdk/assets/adsosBidAdapter.js",
@@ -2079,7 +2079,7 @@
       "source_path": "src/websdk/assets/adsosBidAdapter.js",
       "sha256": "282217737339ddfc38f53752bbea13aaacc76aae3f972fdfaf32b0fd27593361",
       "git_blob": "e659d21e47406e56869993f232a6d3807ac969fe",
-      "source_commit": "89261e74cbe0d2438719ec0d631284728249d09f"
+      "source_commit": "2479d2cacfe5f6d09f59370b4d1de4154cc82753"
     }
   ]
 }

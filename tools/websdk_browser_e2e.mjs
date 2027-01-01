@@ -980,18 +980,35 @@ function parseArgs(argv) {
  * Strict 2x desktop / 3x mobile checks stay enabled on ALL platforms whenever the probe passes
  * (and unconditionally when `--strict-2x` is set).
  */
-async function probeSrcdocDprIntegrity(browser, args) {
+function buildDprProbeHtml() {
+  return `<!doctype html><html><body style="margin:0;padding:0">
+    <script>window.__dprProbe=null;window.addEventListener('message',function(e){if(e&&e.data&&e.data.__adsosDprProbe)window.__dprProbe=e.data;});</script>
+    <iframe width="300" height="250" sandbox="allow-scripts" style="border:0;display:block;width:300px;height:250px"
+      srcdoc="<!doctype html><html><head><style>html,body{margin:0;padding:0;width:100%;height:100%}</style></head><body><script>window.addEventListener('load',function(){requestAnimationFrame(function(){requestAnimationFrame(function(){parent.postMessage({__adsosDprProbe:true,innerWidth:window.innerWidth,innerHeight:window.innerHeight,dpr:window.devicePixelRatio,bodyWidth:document.body.getBoundingClientRect().width}, '*');});});});</script></body></html>"></iframe>
+  </body></html>`;
+}
+
+async function probeSrcdocDprIntegrity(browser, args, probeUrl = '') {
+  // DEF-O-02: Serve the probe over real HTTP instead of page.setContent() on about:blank.
+  // Chrome 159 headless-new (--channel chrome) crashes the browser process on
+  // about:blank page.setContent() containing a sandboxed srcdoc iframe.
+  let ephemeralServer = null;
+  let targetUrl = probeUrl;
+  if (!targetUrl) {
+    ephemeralServer = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(buildDprProbeHtml());
+    });
+    const ephemeralPort = await listenServer(ephemeralServer);
+    targetUrl = `http://127.0.0.1:${ephemeralPort}/__dpr_probe`;
+  }
   const probeCtx = await browser.newContext({
     viewport: { width: 800, height: 600 },
     deviceScaleFactor: 2,
   });
   try {
     const page = await probeCtx.newPage();
-    await page.setContent(`<!doctype html><html><body style="margin:0;padding:0">
-      <script>window.__dprProbe=null;window.addEventListener('message',function(e){if(e&&e.data&&e.data.__adsosDprProbe)window.__dprProbe=e.data;});</script>
-      <iframe width="300" height="250" sandbox="allow-scripts" style="border:0;display:block;width:300px;height:250px"
-        srcdoc="<!doctype html><html><head><style>html,body{margin:0;padding:0;width:100%;height:100%}</style></head><body><script>parent.postMessage({__adsosDprProbe:true,innerWidth:window.innerWidth,innerHeight:window.innerHeight,dpr:window.devicePixelRatio,bodyWidth:document.body.getBoundingClientRect().width}, '*');</script></body></html>"></iframe>
-    </body></html>`);
+    await page.goto(targetUrl, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__dprProbe !== null, { timeout: 5000 });
     const res = await page.evaluate(() => ({
       platform: navigator.platform || '',
@@ -1024,6 +1041,9 @@ async function probeSrcdocDprIntegrity(browser, args) {
     };
   } finally {
     await probeCtx.close().catch(() => {});
+    if (ephemeralServer) {
+      await closeServer(ephemeralServer).catch(() => {});
+    }
   }
 }
 
@@ -3611,6 +3631,12 @@ async function runLiveClusterMode(args, pw) {
 
   // Distinct local cross-origin publisher host (http://localhost:<port>)
   const pubServer = http.createServer((req, res) => {
+    const reqPath = (req.url || '/').split('?')[0];
+    if (reqPath === '/__dpr_probe') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(buildDprProbeHtml());
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>AdsOS Live Cluster Publisher</title>
       <script src="${origin}/sdk/adsos.js"></script>
@@ -3657,14 +3683,13 @@ async function runLiveClusterMode(args, pw) {
     // D-02 Part 2: Probe actual srcdoc iframe CSS viewport at deviceScaleFactor=2 instead of
     // blindly downgrading Win32 Chromium to 1x. Strict 2x desktop / 3x mobile run whenever the
     // browser passes the srcdoc DPR probe (or unconditionally when --strict-2x is specified).
-    // DEF-O-02: Hold a lightweight keepalive context while probeSrcdocDprIntegrity runs so
-    // Google Chrome headless-new (--channel chrome) does not exit when probeCtx closes.
+    // DEF-O-02: Hold a lightweight keepalive context while probeSrcdocDprIntegrity runs over
+    // real HTTP (`/__dpr_probe`) so Google Chrome headless-new (--channel chrome) stays healthy.
     const keepaliveCtx = await browser.newContext({ viewport: { width: 320, height: 240 } });
-    const dprProbe = await probeSrcdocDprIntegrity(browser, args);
+    const dprProbe = await probeSrcdocDprIntegrity(browser, args, `${pubOrigin}/__dpr_probe`);
     summary.dpr_probe = dprProbe;
     const useDprWorkaround = Boolean(
       !args.strict2x &&
-      process.platform === 'win32' &&
       args.browser === 'chromium' &&
       dprProbe.engine_srcdoc_dpr_bug,
     );
@@ -3674,7 +3699,7 @@ async function runLiveClusterMode(args, pw) {
     summary.dpr_probe.applied_mobile_dpr = mobileDpr;
     if (useDprWorkaround) {
       console.warn(
-        `[WARN] [${args.browser}] Empirical Win32 headless-new srcdoc 1/DPR engine bug detected (observed innerWidth=${dprProbe.observed_srcdoc_inner_width}px vs 300px @2x, channel=${dprProbe.channel || 'default'}); pass --strict-2x to hard-fail`,
+        `[WARN] [${args.browser}] Empirical ${process.platform} headless-new srcdoc 1/DPR engine bug detected (observed innerWidth=${dprProbe.observed_srcdoc_inner_width}px vs 300px @2x, channel=${dprProbe.channel || 'default'}); pass --strict-2x to hard-fail`,
       );
     }
     const context = await browser.newContext({
