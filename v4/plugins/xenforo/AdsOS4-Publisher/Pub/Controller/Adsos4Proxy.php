@@ -40,6 +40,18 @@ class Adsos4Proxy extends AbstractController
         '/v1/public/privacy/visitor-dsar' => 'application/json',
     ];
 
+    private static function isValidHttpsOrigin(string $origin): bool
+    {
+        $trimmed = rtrim(trim($origin), '/');
+        if ($trimmed === '') {
+            return false;
+        }
+        $parts = parse_url($trimmed);
+        return is_array($parts)
+            && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
+            && !empty($parts['host']);
+    }
+
     public static function bundledConfig(): array
     {
         $file = dirname(__DIR__, 2) . '/adsos4-config.json';
@@ -72,8 +84,17 @@ class Adsos4Proxy extends AbstractController
         if ($displayOrigin === '') {
             $displayOrigin = rtrim((string) ($bundled['display_origin'] ?? ($bundled['sdk_origin'] ?? ($bundled['cdn_origin'] ?? ''))), '/');
         }
+        if (!self::isValidHttpsOrigin($displayOrigin)) {
+            $displayOrigin = '';
+        }
         $sdkOrigin = rtrim((string) (($opts->adsos4_sdk_origin ?? '') ?: ($bundled['sdk_origin'] ?? ($bundled['cdn_origin'] ?? ''))), '/');
+        if ($sdkOrigin !== '' && !self::isValidHttpsOrigin($sdkOrigin)) {
+            $sdkOrigin = '';
+        }
         $cdnOrigin = rtrim((string) ($bundled['cdn_origin'] ?? ''), '/');
+        if ($cdnOrigin !== '' && !self::isValidHttpsOrigin($cdnOrigin)) {
+            $cdnOrigin = '';
+        }
         $sdkUrl = trim((string) (($opts->adsos4_sdk_url ?? '') ?: ($bundled['sdk_url'] ?? '')));
         $universalSdkUrl = trim((string) (($opts->adsos4_universal_sdk_url ?? '') ?: ($bundled['universal_sdk_url'] ?? '')));
         $sriSha384 = trim((string) (($opts->adsos4_sri_sha384 ?? '') ?: ($bundled['sri_sha384'] ?? '')));
@@ -81,6 +102,9 @@ class Adsos4Proxy extends AbstractController
         $pubApiOrigin = rtrim((string) ($opts->adsos4_publisher_api_origin ?? ''), '/');
         if ($pubApiOrigin === '') {
             $pubApiOrigin = rtrim((string) ($bundled['publisher_api_origin'] ?? ''), '/');
+        }
+        if ($pubApiOrigin !== '' && !self::isValidHttpsOrigin($pubApiOrigin)) {
+            $pubApiOrigin = '';
         }
         $locale = (string) ($opts->adsos4_locale ?? 'auto');
         if (($locale === '' || $locale === 'auto') && !empty($bundled['locale'])) {
@@ -191,6 +215,9 @@ class Adsos4Proxy extends AbstractController
         if (empty($cfg['anti_adblock_proxy']) || $cfg['display_origin'] === '' || $defaultCt === null) {
             return $this->error('forbidden_proxy_path', 403);
         }
+        if (!self::isValidHttpsOrigin($cfg['display_origin'])) {
+            return $this->error('insecure_display_origin', 403);
+        }
         if ($method === 'OPTIONS') {
             return $this->view('', '', ['body' => '', 'status' => 204]);
         }
@@ -224,18 +251,35 @@ class Adsos4Proxy extends AbstractController
             $headers['X-AdsOS-Proxy-Signature'] = hash_hmac('sha256', $canonical, $signingKey);
         }
 
-        $client = \XF::app()->http()->client();
-        $resp = $client->request($method, $cfg['display_origin'] . $requestUri, [
-            'verify' => true,
-            'timeout' => 5.0,
-            'headers' => $headers,
-            'body' => $method === 'POST' ? $this->request->getInputRaw() : null,
-        ]);
-        return $this->view('', '', [
-            'body' => (string) $resp->getBody(),
-            'status' => $resp->getStatusCode(),
-            'content_type' => $resp->getHeaderLine('Content-Type') ?: $defaultCt,
-        ]);
+        try {
+            $client = \XF::app()->http()->client();
+            $resp = $client->request($method, $cfg['display_origin'] . $requestUri, [
+                'verify' => true,
+                'http_errors' => false,
+                'timeout' => 5.0,
+                'headers' => $headers,
+                'body' => $method === 'POST' ? $this->request->getInputRaw() : null,
+            ]);
+            $statusCode = (int) $resp->getStatusCode();
+            if ($statusCode <= 0) {
+                return $this->view('', '', [
+                    'body' => '{"ok":false,"error":"upstream_proxy_failed"}',
+                    'status' => 502,
+                    'content_type' => 'application/json',
+                ]);
+            }
+            return $this->view('', '', [
+                'body' => (string) $resp->getBody(),
+                'status' => $statusCode,
+                'content_type' => $resp->getHeaderLine('Content-Type') ?: $defaultCt,
+            ]);
+        } catch (\Throwable $e) {
+            return $this->view('', '', [
+                'body' => '{"ok":false,"error":"upstream_proxy_failed"}',
+                'status' => 502,
+                'content_type' => 'application/json',
+            ]);
+        }
     }
 
     public function actionAdsTxt()

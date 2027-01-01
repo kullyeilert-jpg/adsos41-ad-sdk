@@ -74,6 +74,8 @@ export function AdsosBanner(props: AdsosBannerProps) {
   const renderFailedRef = useRef(false);
   const passbackRef = useRef(false);
   const anchoredRef = useRef(false);
+  const anchorInFlightRef = useRef(false);
+  const anchorCompletedRef = useRef(false);
   const visibleAtRef = useRef<number | null>(null);
   const continuousStartRef = useRef<number | null>(null);
   const lastRatioRef = useRef(0);
@@ -127,8 +129,13 @@ export function AdsosBanner(props: AdsosBannerProps) {
       const now = Date.now();
       if (!anchoredRef.current) {
         anchoredRef.current = true;
+        anchorInFlightRef.current = true;
+        anchorCompletedRef.current = false;
         continuousStartRef.current = now;
-        void trackViewability(config, current, ratioBps, 0, true);
+        void trackViewability(config, current, ratioBps, 0, true).catch(() => 0).finally(() => {
+          anchorInFlightRef.current = false;
+          anchorCompletedRef.current = true;
+        });
         return;
       }
       if (continuousStartRef.current === null) {
@@ -136,7 +143,8 @@ export function AdsosBanner(props: AdsosBannerProps) {
         return;
       }
       const elapsed = now - continuousStartRef.current;
-      if (elapsed >= minVisibleMs) {
+      // High-RTT guard (R3-08): wait for Phase-1 first_viewable_at anchor response before emitting Phase-2.
+      if (elapsed >= minVisibleMs && !anchorInFlightRef.current && anchorCompletedRef.current) {
         stopPoller();
         void trackViewability(config, current, ratioBps, elapsed, true);
       }
@@ -199,6 +207,8 @@ export function AdsosBanner(props: AdsosBannerProps) {
     renderFailedRef.current = false;
     passbackRef.current = false;
     anchoredRef.current = false;
+    anchorInFlightRef.current = false;
+    anchorCompletedRef.current = false;
     visibleAtRef.current = null;
     continuousStartRef.current = null;
 

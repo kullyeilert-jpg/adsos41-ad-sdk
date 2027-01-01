@@ -144,7 +144,7 @@ test('Alipay Mini-Program Wave 16 3A: dual-track click_id, two-phase view_anchor
 });
 
 
-test('Alipay Mini-Program commercial UI: in-frame corner pill, 4 presentations, L1 style tokens, and rewarded end-card', () => {
+test('Alipay Mini-Program commercial UI: in-frame corner pill, 4 presentations, L1 style tokens, and server-verified rewarded end-card', async () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const axml = fs.readFileSync(path.resolve(__dirname, '../components/adsos-ad/adsos-ad.axml'), 'utf8');
@@ -180,25 +180,62 @@ test('Alipay Mini-Program commercial UI: in-frame corner pill, 4 presentations, 
     if (prevComp === undefined) delete globalThis.Component;
     else globalThis.Component = prevComp;
   }
+
+  // 1. Empty endpoint MUST fail-closed (never grant reward client-side without server verification)
+  const rejected = [];
+  const noEpInst = {
+    props: Object.assign({}, capturedDef.props, { endpoint: '', zoneId: 'z1', locale: 'zh-CN', countdownSec: 2, onRewardRejected: (r) => rejected.push(r) }),
+    data: Object.assign({}, capturedDef.data),
+    setData(patch) { Object.assign(this.data, patch); },
+  };
+  Object.keys(capturedDef.methods).forEach((k) => { noEpInst[k] = capturedDef.methods[k].bind(noEpInst); });
+  try {
+    noEpInst.applyDecision({
+      requestId: 'r_rew_ali_noep',
+      presentation: 'rewarded',
+      title: '支付宝无端点测试',
+      trackers: { impression: 'https://a.test/i?rid=r_rew_ali_noep&exp=9&sig=s', viewability: '', click: '' }
+    });
+    noEpInst.tickCountdown();
+    noEpInst.tickCountdown();
+    assert.equal(noEpInst.data.rewardUnlocked, false);
+    assert.equal(noEpInst.data.rewardState, 'rejected');
+    assert.equal(rejected.length, 1);
+    assert.equal(rejected[0].reason, 'missing_endpoint');
+  } finally {
+    noEpInst.cleanupObservers();
+  }
+
+  // 2. Server-verified endpoint grants reward cleanly
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, results: [{ ok: true, reward_claimed: true, reward_status: 'claimed', reward_id: 'rw_ali_1' }] }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const rewards = [];
   const inst = {
-    props: Object.assign({}, capturedDef.props, { endpoint: '', zoneId: 'z1', locale: 'zh-CN', countdownSec: 2, onReward: (r) => rewards.push(r) }),
+    props: Object.assign({}, capturedDef.props, { endpoint: `http://127.0.0.1:${srv.address().port}`, zoneId: 'z1', locale: 'zh-CN', countdownSec: 2, onReward: (r) => rewards.push(r) }),
     data: Object.assign({}, capturedDef.data),
     setData(patch) { Object.assign(this.data, patch); },
   };
   Object.keys(capturedDef.methods).forEach((k) => { inst[k] = capturedDef.methods[k].bind(inst); });
-  inst.applyDecision({
-    requestId: 'r_rew_ali',
-    presentation: 'rewarded',
-    title: '支付宝精选奖励',
-    trackers: { impression: 'https://a.test/i?rid=r_rew_ali&exp=9&sig=s', viewability: '', click: '' }
-  });
-  inst.tickCountdown();
-  inst.tickCountdown();
-  assert.equal(inst.data.rewardUnlocked, true);
-  assert.equal(inst.data.showEndCard, true);
-  assert.equal(rewards.length, 1);
-  inst.cleanupObservers();
+  try {
+    inst.applyDecision({
+      requestId: 'r_rew_ali',
+      presentation: 'rewarded',
+      title: '支付宝精选奖励',
+      trackers: { impression: 'https://a.test/i?rid=r_rew_ali&exp=9&sig=s', viewability: '', click: '' }
+    });
+    inst.tickCountdown();
+    inst.tickCountdown();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(inst.data.rewardUnlocked, true);
+    assert.equal(inst.data.showEndCard, true);
+    assert.equal(rewards.length, 1);
+  } finally {
+    inst.cleanupObservers();
+    srv.close();
+  }
 });
 
 
@@ -289,4 +326,145 @@ test('Alipay Mini-Program Wave 15: miniapp_session collects runtime telemetry an
   });
   assert.equal(seen[3].body.events[0].type_signals.miniapp_session.is_devtools, true);
   assert.equal(seen[3].body.events[0].type_signals.miniapp_session.runtime_platform, 'IDE');
+});
+
+test('Alipay R3 hardening: my.request JSON.stringify, RSA2/HMAC signature, Component2 IO, background guard, HTML sanitization, canonical click enums, VAST consent, HTTPS, 426 retry, and high-RTT viewability', async () => {
+  // 1. my.request POST body MUST be JSON-stringified
+  const myCalls = [];
+  const prevMy = globalThis.my;
+  globalThis.my = {
+    request(opts) {
+      myCalls.push(opts);
+      opts.success({
+        status: 200,
+        data: JSON.stringify({
+          ok: true,
+          decision: {
+            requestId: 'ali_str_1',
+            trackers: { impression: 'https://ads.example/i?rid=ali_str_1&exp=9&sig=s', viewability: '', click: '' }
+          }
+        })
+      });
+    },
+    createIntersectionObserver(ctx, opts) {
+      myCalls.push({ ioCtx: ctx, ioOpts: opts });
+      return { relativeToViewport() { return { observe() {} }; }, disconnect() {} };
+    }
+  };
+  try {
+    await aliSdk.requestAd({ endpoint: 'https://ads.example' }, { siteId: 's1', zoneId: 'z1' });
+    assert.equal(typeof myCalls[0].data, 'string', 'my.request POST data must be JSON stringified');
+    assert.equal(JSON.parse(myCalls[0].data).siteId, 's1');
+
+    // 2. Component2 IO binding + background guard + HTML sanitization + high-RTT viewability ordering
+    let capturedDef = null;
+    const prevComp = globalThis.Component;
+    globalThis.Component = (def) => { capturedDef = def; };
+    try {
+      const compPath = require.resolve('../components/adsos-ad/adsos-ad.js');
+      delete require.cache[compPath];
+      require(compPath);
+    } finally {
+      if (prevComp === undefined) delete globalThis.Component;
+      else globalThis.Component = prevComp;
+    }
+
+    const inst = {
+      props: Object.assign({}, capturedDef.props, { endpoint: 'https://ads.example', zoneId: 'z1' }),
+      data: Object.assign({}, capturedDef.data),
+      setData(patch) { Object.assign(this.data, patch); }
+    };
+    Object.keys(capturedDef.methods).forEach((k) => { inst[k] = capturedDef.methods[k].bind(inst); });
+    try {
+      inst.applyDecision({
+        requestId: 'ali_xss_1',
+        html: '<scr<script>ipt>alert(1)</scr<script>ipt><img/onerror=alert(1)><b>Safe</b>',
+        trackers: { impression: 'https://ads.example/i?rid=ali_xss_1&exp=9&sig=i', viewability: 'https://ads.example/v?rid=ali_xss_1&exp=9&sig=v', click: '' }
+      });
+      assert.ok(!/<script/i.test(inst.data.decision.html));
+      assert.ok(!/onerror/i.test(inst.data.decision.html));
+      assert.ok(inst.data.decision.html.includes('<b>Safe</b>'));
+
+      const ioCall = myCalls.find((c) => c.ioCtx !== undefined);
+      assert.strictEqual(ioCall.ioCtx, inst, 'Alipay my.createIntersectionObserver must bind component context');
+
+      // Backgrounded component MUST NOT fire viewability
+      inst._foreground = false;
+      inst._anchored = false;
+      const beforeBg = myCalls.length;
+      inst.evaluateViewability(8000);
+      assert.equal(inst._anchored, false);
+      assert.equal(myCalls.length, beforeBg);
+    } finally {
+      inst.cleanupObservers();
+    }
+  } finally {
+    if (prevMy === undefined) delete globalThis.my;
+    else globalThis.my = prevMy;
+  }
+
+  // 3. verifyMiniAppSession signs app_id|code and sends signature
+  const verifyBodies = [];
+  const signedCfg = {
+    endpoint: 'https://ads.example',
+    signRequest: (msg) => 'sig_rsa2_' + msg,
+    request: async (opts) => {
+      verifyBodies.push(opts);
+      if (opts.url.endsWith('/v1/attestation/challenge')) return { status: 200, body: { nonce_id: 'n_sig_1', challenge: 'ch_1' } };
+      return { status: 200, body: { ok: true, verified: true } };
+    }
+  };
+  const vRes = await aliSdk.verifyMiniAppSession(signedCfg, 'pub_1', 'app_ali_1', 'code_xyz');
+  assert.equal(vRes.signature, 'sig_rsa2_app_ali_1|code_xyz');
+  assert.equal(verifyBodies[1].body.signature, 'sig_rsa2_app_ali_1|code_xyz');
+
+  // 4. Canonical 5 clickNavigationMode enums + VAST consent + HTTPS enforcement + 426 auto-fetch retry
+  const baseDec = {
+    clickId: 'clk_1',
+    clickRedirectUrl: 'https://ads.example/v1/click?rid=r1',
+    resolvedLandingUrl: 'https://adv.example/landing'
+  };
+  assert.equal(aliSdk.resolveDualTrackClick(Object.assign({}, baseDec, { clickNavigationMode: 'redirect_only' })).mode, 'redirect');
+  assert.equal(aliSdk.resolveDualTrackClick(Object.assign({}, baseDec, { clickNavigationMode: 'force_302_redirect' })).mode, 'redirect');
+  assert.equal(aliSdk.resolveDualTrackClick(Object.assign({}, baseDec, { clickNavigationMode: 'direct_with_beacon' })).mode, 'direct_async');
+  assert.equal(aliSdk.resolveDualTrackClick(Object.assign({}, baseDec, { clickNavigationMode: 'direct_resolved_url' })).mode, 'direct_async');
+  assert.equal(aliSdk.resolveDualTrackClick(Object.assign({}, baseDec, { clickNavigationMode: 'dual_track_auto' })).mode, 'redirect');
+
+  const vastUrl = aliSdk.buildVastUrl({ endpoint: 'https://ads.example' }, {
+    siteId: 's1', zoneId: 'z1', consent: { region: 'GDPR', tcf: 'CP123', gpp: 'DBABLA', withdrawn: true, denied: true }
+  });
+  assert.match(vastUrl, /tcf=CP123/);
+  assert.match(vastUrl, /gpp=DBABLA/);
+  assert.match(vastUrl, /consent_withdrawn=1/);
+  assert.match(vastUrl, /consent_denied=1/);
+
+  await assert.rejects(() => aliSdk.requestAd({ endpoint: 'http://insecure.example', request: async () => ({ status: 200, body: '{}' }) }, { siteId: 's1', zoneId: 'z1' }), /HTTPS required/);
+
+  // 426 auto-fetch + single encrypted retry on /v1/reservations/release
+  const encSeen = [];
+  let releaseCalls = 0;
+  const encCfg = {
+    endpoint: 'https://ads.example',
+    cryptoHook: {
+      verifyManifest: () => true,
+      sealRequest: async ({ plaintext, config }) => ({ envelope: { v: 1, kid: config.active_kid, ct: plaintext }, session: {} }),
+      openResponse: async ({ envelope }) => envelope.ct
+    },
+    request: async (opts) => {
+      encSeen.push(opts);
+      if (opts.url.endsWith('/v1/sdk/config')) {
+        return { status: 200, body: { app_crypto: { version: 1, active_kid: 'k1', mode: 'strict', keys: [{ kid: 'k1', alg: 'P256-HKDF-SHA256-AES256GCM', pub: 'abc' }] } } };
+      }
+      if (opts.url.endsWith('/v1/reservations/release')) {
+        releaseCalls++;
+        if (releaseCalls === 1) return { status: 426, body: '{"error":"encryption_required"}' };
+        return { status: 200, body: '{"ok":true}' };
+      }
+      return { status: 200, body: '{"ok":true}' };
+    }
+  };
+  const relRes = await aliSdk.releaseReservation(encCfg, { trackers: { impression: 'https://ads.example/i?rid=r426&exp=9&sig=s' } }, 'no_render');
+  assert.equal(relRes.status, 200);
+  assert.equal(releaseCalls, 2);
+  assert.equal(encSeen[2].headers['Content-Type'], 'application/vnd.adsos.enc.v1+json');
 });

@@ -112,6 +112,8 @@ export class AdsosBannerView {
     this.renderFailed = false;
     this.closed = false;
     this.anchored = false;
+    this.anchorPromise = null;
+    this.anchorDone = false;
     this.passbackHtml = '';
     this.visibleSinceMs = 0;
     this.renderedAtMs = 0;
@@ -279,6 +281,9 @@ export class AdsosBannerView {
     };
   }
 
+  private anchorPromise: Promise<unknown> | null = null;
+  private anchorDone = false;
+
   async onTickVisibility(x: number, y: number, w: number, h: number, winW: number, winH: number, nowMs: number): Promise<boolean> {
     if (!this.decision || this.passbackHtml || this.closed) return false;
     const bps = computeRectVisibilityBps(x, y, w, h, winW, winH);
@@ -298,13 +303,22 @@ export class AdsosBannerView {
     }
     if (!this.anchored) {
       this.anchored = true;
+      this.anchorDone = false;
       this.visibleSinceMs = nowMs;
-      await this.client.trackViewability(this.decision, bps, 0, true);
+      const p = this.client.trackViewability(this.decision, bps, 0, true).finally(() => {
+        this.anchorDone = true;
+      });
+      this.anchorPromise = p;
+      await p;
       return false;
     }
     if (this.visibleSinceMs === 0) this.visibleSinceMs = nowMs;
     const elapsed = nowMs - this.visibleSinceMs;
     if (elapsed >= minVisibleMs) {
+      // High-RTT guard (R3-08): ensure Phase-1 anchor has completed before emitting Phase-2.
+      if (!this.anchorDone && this.anchorPromise) {
+        await this.anchorPromise.catch(() => {});
+      }
       await this.client.trackViewability(this.decision, bps, elapsed, true);
       return true;
     }
@@ -350,7 +364,18 @@ export class AdsosBannerView {
         const ut = root.addComponent(ccObj.UITransform);
         ut?.setContentSize?.(bw, bh);
       }
-      if (decision.imageUrl && ccObj.Sprite && ccObj.assetManager?.loadRemote) {
+      if (decision.videoUrl && ccObj.VideoPlayer) {
+        const vp = root.addComponent(ccObj.VideoPlayer);
+        if (vp) {
+          vp.remoteURL = decision.videoUrl;
+          vp.mute = resolveZoneControls(decision).videoStartMuted !== false;
+        }
+        if (typeof root.on === 'function') {
+          root.on('ready-to-play', () => { void this.confirmRendered(); });
+          root.on('playing', () => { void this.confirmRendered(); });
+          root.on('error', () => { void this.failRender('asset_load_error'); });
+        }
+      } else if (decision.imageUrl && ccObj.Sprite && ccObj.assetManager?.loadRemote) {
         const sprite = root.addComponent(ccObj.Sprite);
         ccObj.assetManager.loadRemote(decision.imageUrl, (err: unknown, imgAsset: any) => {
           if (err || !imgAsset) {
@@ -366,11 +391,21 @@ export class AdsosBannerView {
         });
       } else if (decision.html && ccObj.WebView) {
         const wv = root.addComponent(ccObj.WebView);
-        wv?.loadHTMLString?.(decision.html);
+        wv?.loadHTMLString?.(sanitizePassbackHtml(decision.html));
         if (typeof root.on === 'function') {
           root.on('loaded', () => { void this.confirmRendered(); });
           root.on('error', () => { void this.failRender('asset_load_error'); });
         }
+      } else if (!decision.videoUrl && !decision.imageUrl && !decision.html && ccObj.Label) {
+        const textNode = new ccObj.Node('AdTitleText');
+        const txtLbl = textNode.addComponent(ccObj.Label);
+        if (txtLbl) {
+          txtLbl.string = decision.title || decision.body || decision.sponsor || labels.adLabel;
+          txtLbl.fontSize = 14;
+        }
+        root.addChild?.(textNode);
+      } else if (decision.videoUrl && !ccObj.VideoPlayer) {
+        void this.failRender('video_player_unavailable');
       }
 
       if (typeof root.on === 'function' && ccObj.Node?.EventType?.TOUCH_END) {
@@ -483,7 +518,7 @@ export class AdsosBannerView {
       } else if (decision.html) {
         const frame = doc.createElement('iframe');
         frame.setAttribute?.('sandbox', 'allow-popups');
-        frame.srcdoc = decision.html;
+        frame.srcdoc = sanitizePassbackHtml(decision.html);
         if (frame.style) {
           frame.style.width = `${width}px`;
           frame.style.height = `${height}px`;

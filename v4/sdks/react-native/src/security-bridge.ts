@@ -1,7 +1,8 @@
 // AdsOS 4.1 React Native Security Bridge & `adsos-enc-v1` Protocol Implementation — MIT License
 // Supports NativeModules/TurboModule (`AdsosNativeSecurity`) delegation on Android/iOS
-// plus pure Node `node:crypto` / WebCrypto `adsos-enc-v1` (P-256 & X25519 + HKDF-SHA256 +
-// AES-256-GCM + Ed25519 key-manifest verification) for JS/TS runtimes and Node unit tests.
+// plus pure WebCrypto + BigInt ECC `adsos-enc-v1` (P-256 & X25519 + HKDF-SHA256 +
+// AES-256-GCM + Ed25519 key-manifest verification) with zero Node.js stdlib imports
+// so Metro / Hermes bundlers compile cleanly.
 
 export const ADSOS_ENC_VERSION = 1;
 export const ADSOS_ENC_MEDIA_TYPE = 'application/vnd.adsos.enc.v1+json';
@@ -119,28 +120,58 @@ export interface NativeSecurityModuleLike {
   openResponseEnvelope?: (args: Record<string, unknown>) => Promise<string | null>;
 }
 
-// --- RFC 4648 Section 5 base64url (no padding) & hex utilities ---
+// --- Pure JS RFC 4648 Section 5 base64url (no padding) & hex utilities ---
+
+const B64U_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const B64U_LOOKUP = (() => {
+  const map = new Int16Array(128).fill(-1);
+  for (let i = 0; i < B64U_ALPHABET.length; i++) map[B64U_ALPHABET.charCodeAt(i)] = i;
+  map['+'.charCodeAt(0)] = 62;
+  map['/'.charCodeAt(0)] = 63;
+  return map;
+})();
 
 export function base64UrlEncode(bytes: Uint8Array): string {
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  let out = '';
+  let i = 0;
+  for (; i + 2 < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    out += B64U_ALPHABET[(n >> 18) & 63]
+      + B64U_ALPHABET[(n >> 12) & 63]
+      + B64U_ALPHABET[(n >> 6) & 63]
+      + B64U_ALPHABET[n & 63];
   }
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const rem = bytes.length - i;
+  if (rem === 1) {
+    const n = bytes[i] << 16;
+    out += B64U_ALPHABET[(n >> 18) & 63] + B64U_ALPHABET[(n >> 12) & 63];
+  } else if (rem === 2) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8);
+    out += B64U_ALPHABET[(n >> 18) & 63] + B64U_ALPHABET[(n >> 12) & 63] + B64U_ALPHABET[(n >> 6) & 63];
+  }
+  return out;
 }
 
 export function base64UrlDecode(encoded: string): Uint8Array {
-  const clean = String(encoded || '').trim().replace(/-/g, '+').replace(/_/g, '/');
+  const clean = String(encoded || '').trim().replace(/=+$/, '');
   const rem = clean.length % 4;
   if (rem === 1) throw new Error('Invalid base64url length');
-  const padded = rem === 0 ? clean : clean + '='.repeat(4 - rem);
-  if (typeof Buffer !== 'undefined') {
-    return new Uint8Array(Buffer.from(padded, 'base64'));
+  const outLen = Math.floor((clean.length * 3) / 4);
+  const out = new Uint8Array(outLen);
+  let outIdx = 0;
+  let acc = 0;
+  let bits = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const code = clean.charCodeAt(i);
+    const val = code < 128 ? B64U_LOOKUP[code] : -1;
+    if (val < 0) throw new Error('Invalid base64url character');
+    acc = (acc << 6) | val;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[outIdx++] = (acc >> bits) & 0xff;
+    }
   }
-  const bin = atob(padded);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
 
@@ -177,6 +208,27 @@ function concatBytes(...parts: Uint8Array[]): Uint8Array {
 
 function utf8Bytes(s: string): Uint8Array {
   return new TextEncoder().encode(s);
+}
+
+// --- SPKI SHA-256 Pin Validation ---
+
+export function validateSpkiPins(pins?: string[] | null): boolean {
+  if (!pins || pins.length === 0) return true;
+  for (const raw of pins) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    const b64 = trimmed.toLowerCase().startsWith('sha256/')
+      ? trimmed.slice('sha256/'.length).trim()
+      : trimmed;
+    if (!b64) return false;
+    try {
+      const decoded = base64UrlDecode(b64);
+      if (decoded.length !== 32) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 // --- Canonical AAD & Manifest Formatting ---
@@ -240,49 +292,198 @@ export function selectActiveAppCryptoKey(config: AppCryptoConfig | null | undefi
   return config.keys.find((k) => (k.alg === ADSOS_ENC_ALG_P256 || k.alg === ADSOS_ENC_ALG_X25519) && Boolean(k.pub)) || null;
 }
 
-// --- Node `node:crypto` & WebCrypto Runtime Adapter ---
+// --- Pure WebCrypto + BigInt ECC Primitives (Metro / Hermes / Browser / Node 22 compatible) ---
 
-type NodeCryptoLike = typeof import('node:crypto');
-let cachedNodeCrypto: NodeCryptoLike | null | undefined;
-
-async function getNodeCrypto(): Promise<NodeCryptoLike | null> {
-  if (cachedNodeCrypto !== undefined) return cachedNodeCrypto;
-  try {
-    const mod = await import('node:crypto');
-    cachedNodeCrypto = mod;
-    return mod;
-  } catch {
-    cachedNodeCrypto = null;
-    return null;
+function getSubtle(): SubtleCrypto {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('AdsOS security bridge requires native AdsosNativeSecurity module or WebCrypto crypto.subtle');
   }
+  return subtle;
 }
 
-const ED25519_SPKI_PREFIX = hexToBytes('302a300506032b6570032100');
-const X25519_SPKI_PREFIX = hexToBytes('302a300506032b656e032100');
-const X25519_PKCS8_PREFIX = hexToBytes('302e020100300506032b656e04220420');
+function getRandomBytes(length: number): Uint8Array {
+  const out = new Uint8Array(length);
+  if (!globalThis.crypto || typeof globalThis.crypto.getRandomValues !== 'function') {
+    throw new Error('AdsOS security bridge requires CSPRNG (crypto.getRandomValues)');
+  }
+  globalThis.crypto.getRandomValues(out);
+  return out;
+}
+
+function bytesToBigIntBE(bytes: Uint8Array): bigint {
+  let n = 0n;
+  for (let i = 0; i < bytes.length; i++) n = (n << 8n) | BigInt(bytes[i]);
+  return n;
+}
+
+function bigIntToBytesBE(val: bigint, len: number): Uint8Array {
+  const out = new Uint8Array(len);
+  let v = val;
+  for (let i = len - 1; i >= 0; i--) {
+    out[i] = Number(v & 0xffn);
+    v >>= 8n;
+  }
+  return out;
+}
+
+function modP(a: bigint, p: bigint): bigint {
+  const r = a % p;
+  return r >= 0n ? r : r + p;
+}
+
+function modPow(base: bigint, exp: bigint, mod: bigint): bigint {
+  let res = 1n;
+  let b = modP(base, mod);
+  let e = exp;
+  while (e > 0n) {
+    if ((e & 1n) === 1n) res = (res * b) % mod;
+    b = (b * b) % mod;
+    e >>= 1n;
+  }
+  return res;
+}
+
+function modInv(a: bigint, p: bigint): bigint {
+  return modPow(a, p - 2n, p);
+}
+
+// Pure BigInt NIST P-256 (secp256r1) ECDH (zero external deps, deterministic scalar support)
+const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+const P256_A = P256_P - 3n;
+const P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+const P256_GX = 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n;
+const P256_GY = 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n;
+
+type AffinePoint = { x: bigint; y: bigint } | null;
+
+function p256Add(p1: AffinePoint, p2: AffinePoint): AffinePoint {
+  if (!p1) return p2;
+  if (!p2) return p1;
+  if (p1.x === p2.x) {
+    if (modP(p1.y + p2.y, P256_P) === 0n) return null;
+    const lam = modP((3n * p1.x * p1.x + P256_A) * modInv(2n * p1.y, P256_P), P256_P);
+    const x3 = modP(lam * lam - 2n * p1.x, P256_P);
+    const y3 = modP(lam * (p1.x - x3) - p1.y, P256_P);
+    return { x: x3, y: y3 };
+  }
+  const lam = modP((p2.y - p1.y) * modInv(p2.x - p1.x, P256_P), P256_P);
+  const x3 = modP(lam * lam - p1.x - p2.x, P256_P);
+  const y3 = modP(lam * (p1.x - x3) - p1.y, P256_P);
+  return { x: x3, y: y3 };
+}
+
+function p256ScalarMult(k: bigint, pt: AffinePoint): AffinePoint {
+  let r: AffinePoint = null;
+  let q = pt;
+  let scalar = modP(k, P256_N);
+  while (scalar > 0n) {
+    if ((scalar & 1n) === 1n) r = p256Add(r, q);
+    q = p256Add(q, q);
+    scalar >>= 1n;
+  }
+  return r;
+}
+
+function p256IsOnCurve(x: bigint, y: bigint): boolean {
+  if (x < 0n || x >= P256_P || y < 0n || y >= P256_P) return false;
+  const lhs = modP(y * y, P256_P);
+  const rhs = modP(x * x * x + P256_A * x + P256_B, P256_P);
+  return lhs === rhs;
+}
+
+// Pure BigInt RFC 7748 X25519 Montgomery ladder (zero external deps, Metro/Hermes safe)
+const X25519_P = (1n << 255n) - 19n;
+const X25519_A24 = 121665n;
+
+function decodeLittleEndian255(bytes32: Uint8Array, clearTopBit: boolean): bigint {
+  let n = 0n;
+  for (let i = 31; i >= 0; i--) {
+    let b = bytes32[i];
+    if (clearTopBit && i === 31) b &= 0x7f;
+    n = (n << 8n) | BigInt(b);
+  }
+  return n;
+}
+
+function encodeLittleEndian32(val: bigint): Uint8Array {
+  const out = new Uint8Array(32);
+  let v = modP(val, X25519_P);
+  for (let i = 0; i < 32; i++) {
+    out[i] = Number(v & 0xffn);
+    v >>= 8n;
+  }
+  return out;
+}
+
+function clampX25519Scalar(seed32: Uint8Array): bigint {
+  const s = new Uint8Array(seed32);
+  s[0] &= 248;
+  s[31] &= 127;
+  s[31] |= 64;
+  return decodeLittleEndian255(s, false);
+}
+
+function x25519ScalarMult(seed32: Uint8Array, peerU32: Uint8Array): Uint8Array {
+  const k = clampX25519Scalar(seed32);
+  const u = modP(decodeLittleEndian255(peerU32, true), X25519_P);
+  let x1 = u;
+  let x2 = 1n;
+  let z2 = 0n;
+  let x3 = u;
+  let z3 = 1n;
+  let swap = 0n;
+  for (let t = 254; t >= 0; t--) {
+    const kt = (k >> BigInt(t)) & 1n;
+    swap ^= kt;
+    if (swap === 1n) {
+      [x2, x3] = [x3, x2];
+      [z2, z3] = [z3, z2];
+    }
+    swap = kt;
+    const a = modP(x2 + z2, X25519_P);
+    const aa = modP(a * a, X25519_P);
+    const b = modP(x2 - z2, X25519_P);
+    const bb = modP(b * b, X25519_P);
+    const e = modP(aa - bb, X25519_P);
+    const c = modP(x3 + z3, X25519_P);
+    const d = modP(x3 - z3, X25519_P);
+    const da = modP(d * a, X25519_P);
+    const cb = modP(c * b, X25519_P);
+    x3 = modP((da + cb) * (da + cb), X25519_P);
+    z3 = modP(x1 * modP((da - cb) * (da - cb), X25519_P), X25519_P);
+    x2 = modP(aa * bb, X25519_P);
+    z2 = modP(e * modP(aa + X25519_A24 * e, X25519_P), X25519_P);
+  }
+  if (swap === 1n) {
+    [x2, x3] = [x3, x2];
+    [z2, z3] = [z3, z2];
+  }
+  return encodeLittleEndian32(modP(x2 * modInv(z2, X25519_P), X25519_P));
+}
+
+const X25519_BASEPOINT = (() => {
+  const b = new Uint8Array(32);
+  b[0] = 9;
+  return b;
+})();
 
 async function sha256(data: Uint8Array): Promise<Uint8Array> {
-  const nc = await getNodeCrypto();
-  if (nc) {
-    return new Uint8Array(nc.createHash('sha256').update(data).digest());
-  }
-  const buf = await globalThis.crypto.subtle.digest('SHA-256', data as BufferSource);
+  const buf = await getSubtle().digest('SHA-256', data as BufferSource);
   return new Uint8Array(buf);
 }
 
 async function hmacSha256(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
-  const nc = await getNodeCrypto();
-  if (nc) {
-    return new Uint8Array(nc.createHmac('sha256', key).update(data).digest());
-  }
-  const k = await globalThis.crypto.subtle.importKey(
+  const subtle = getSubtle();
+  const k = await subtle.importKey(
     'raw',
     key as BufferSource,
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
   );
-  const sig = await globalThis.crypto.subtle.sign('HMAC', k, data as BufferSource);
+  const sig = await subtle.sign('HMAC', k, data as BufferSource);
   return new Uint8Array(sig);
 }
 
@@ -329,16 +530,9 @@ async function aesGcmEncrypt(
   plaintext: Uint8Array,
   aad: Uint8Array,
 ): Promise<Uint8Array> {
-  const nc = await getNodeCrypto();
-  if (nc) {
-    const cipher = nc.createCipheriv('aes-256-gcm', key, iv);
-    cipher.setAAD(aad);
-    const enc = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    return concatBytes(new Uint8Array(enc), new Uint8Array(tag));
-  }
-  const cryptoKey = await globalThis.crypto.subtle.importKey('raw', key as BufferSource, { name: 'AES-GCM' }, false, ['encrypt']);
-  const out = await globalThis.crypto.subtle.encrypt(
+  const subtle = getSubtle();
+  const cryptoKey = await subtle.importKey('raw', key as BufferSource, { name: 'AES-GCM' }, false, ['encrypt']);
+  const out = await subtle.encrypt(
     { name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad as BufferSource, tagLength: 128 },
     cryptoKey,
     plaintext as BufferSource,
@@ -353,18 +547,9 @@ async function aesGcmDecrypt(
   aad: Uint8Array,
 ): Promise<Uint8Array> {
   if (ctWithTag.length < 16) throw new Error('Ciphertext shorter than 16-byte GCM tag');
-  const nc = await getNodeCrypto();
-  if (nc) {
-    const ct = ctWithTag.subarray(0, ctWithTag.length - 16);
-    const tag = ctWithTag.subarray(ctWithTag.length - 16);
-    const decipher = nc.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAAD(aad);
-    decipher.setAuthTag(tag);
-    const pt = Buffer.concat([decipher.update(ct), decipher.final()]);
-    return new Uint8Array(pt);
-  }
-  const cryptoKey = await globalThis.crypto.subtle.importKey('raw', key as BufferSource, { name: 'AES-GCM' }, false, ['decrypt']);
-  const pt = await globalThis.crypto.subtle.decrypt(
+  const subtle = getSubtle();
+  const cryptoKey = await subtle.importKey('raw', key as BufferSource, { name: 'AES-GCM' }, false, ['decrypt']);
+  const pt = await subtle.decrypt(
     { name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad as BufferSource, tagLength: 128 },
     cryptoKey,
     ctWithTag as BufferSource,
@@ -379,32 +564,44 @@ async function computeEcdhP256(
   if (serverPubRaw65.length !== 65 || serverPubRaw65[0] !== 0x04) {
     throw new Error('Expected 65-byte uncompressed P-256 server public key');
   }
-  const nc = await getNodeCrypto();
-  if (nc) {
-    const ecdh = nc.createECDH('prime256v1');
-    if (deterministicClientD32) {
-      ecdh.setPrivateKey(deterministicClientD32);
-    } else {
-      ecdh.generateKeys();
+  const peerX = bytesToBigIntBE(serverPubRaw65.subarray(1, 33));
+  const peerY = bytesToBigIntBE(serverPubRaw65.subarray(33, 65));
+  if (!p256IsOnCurve(peerX, peerY)) {
+    throw new Error('Peer P-256 public key is not on curve');
+  }
+  if (!deterministicClientD32 && globalThis.crypto?.subtle) {
+    try {
+      const subtle = globalThis.crypto.subtle;
+      const kp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+      const epkRaw = new Uint8Array(await subtle.exportKey('raw', kp.publicKey));
+      const peerKey = await subtle.importKey(
+        'raw',
+        serverPubRaw65 as BufferSource,
+        { name: 'ECDH', namedCurve: 'P-256' },
+        false,
+        [],
+      );
+      const bits = await subtle.deriveBits({ name: 'ECDH', public: peerKey }, kp.privateKey, 256);
+      return { epkRaw, sharedZ: new Uint8Array(bits) };
+    } catch {
+      // Fall through to pure BigInt P-256 scalar multiplication.
     }
-    const epkRaw = new Uint8Array(ecdh.getPublicKey(null, 'uncompressed'));
-    const sharedZ = new Uint8Array(ecdh.computeSecret(serverPubRaw65));
-    return { epkRaw, sharedZ };
   }
-  if (deterministicClientD32) {
-    throw new Error('Deterministic P-256 scalar import requires Node crypto runtime');
+  let d = deterministicClientD32 ? bytesToBigIntBE(deterministicClientD32) : 0n;
+  while (d <= 0n || d >= P256_N) {
+    d = modP(bytesToBigIntBE(getRandomBytes(32)), P256_N - 1n) + 1n;
   }
-  const kp = await globalThis.crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
-  const epkRaw = new Uint8Array(await globalThis.crypto.subtle.exportKey('raw', kp.publicKey));
-  const peerKey = await globalThis.crypto.subtle.importKey(
-    'raw',
-    serverPubRaw65 as BufferSource,
-    { name: 'ECDH', namedCurve: 'P-256' },
-    false,
-    [],
-  );
-  const bits = await globalThis.crypto.subtle.deriveBits({ name: 'ECDH', public: peerKey }, kp.privateKey, 256);
-  return { epkRaw, sharedZ: new Uint8Array(bits) };
+  const pubPt = p256ScalarMult(d, { x: P256_GX, y: P256_GY });
+  const sharedPt = p256ScalarMult(d, { x: peerX, y: peerY });
+  if (!pubPt || !sharedPt) {
+    throw new Error('Invalid P-256 ECDH point at infinity');
+  }
+  const epkRaw = new Uint8Array(65);
+  epkRaw[0] = 0x04;
+  epkRaw.set(bigIntToBytesBE(pubPt.x, 32), 1);
+  epkRaw.set(bigIntToBytesBE(pubPt.y, 32), 33);
+  const sharedZ = bigIntToBytesBE(sharedPt.x, 32);
+  return { epkRaw, sharedZ };
 }
 
 async function computeEcdhX25519(
@@ -414,25 +611,15 @@ async function computeEcdhX25519(
   if (serverPubRaw32.length !== 32) {
     throw new Error('Expected 32-byte raw X25519 server public key');
   }
-  const nc = await getNodeCrypto();
-  if (!nc) {
-    throw new Error('X25519 requires Node crypto or native security bridge');
+  const seed = deterministicSeed32 ? new Uint8Array(deterministicSeed32) : getRandomBytes(32);
+  if (seed.length !== 32) {
+    throw new Error('Expected 32-byte X25519 private seed');
   }
-  const privKey = deterministicSeed32
-    ? nc.createPrivateKey({
-        key: Buffer.from(concatBytes(X25519_PKCS8_PREFIX, deterministicSeed32)),
-        format: 'der',
-        type: 'pkcs8',
-      })
-    : nc.generateKeyPairSync('x25519').privateKey;
-  const pubSpki = nc.createPublicKey(privKey).export({ format: 'der', type: 'spki' });
-  const epkRaw = new Uint8Array(pubSpki.subarray(pubSpki.length - 32));
-  const peerKey = nc.createPublicKey({
-    key: Buffer.from(concatBytes(X25519_SPKI_PREFIX, serverPubRaw32)),
-    format: 'der',
-    type: 'spki',
-  });
-  const sharedZ = new Uint8Array(nc.diffieHellman({ privateKey: privKey, publicKey: peerKey }));
+  const epkRaw = x25519ScalarMult(seed, X25519_BASEPOINT);
+  const sharedZ = x25519ScalarMult(seed, serverPubRaw32);
+  let allZero = 0;
+  for (let i = 0; i < 32; i++) allZero |= sharedZ[i];
+  if (allZero === 0) throw new Error('Low-order X25519 peer public key rejected');
   return { epkRaw, sharedZ };
 }
 
@@ -441,6 +628,7 @@ export async function verifyKeyManifest(
   pinnedRootPubRaw: Uint8Array,
 ): Promise<boolean> {
   if (pinnedRootPubRaw.length !== 32) return false;
+  if (!validateSpkiPins(config.spki_pins_sha256)) return false;
   if (String(config.manifest_sig_alg || '').toLowerCase() !== 'ed25519') return false;
   let sigBytes: Uint8Array;
   try {
@@ -450,15 +638,6 @@ export async function verifyKeyManifest(
   }
   if (sigBytes.length !== 64) return false;
   const msg = utf8Bytes(buildCanonicalManifestString(config));
-  const nc = await getNodeCrypto();
-  if (nc) {
-    const pubKey = nc.createPublicKey({
-      key: Buffer.from(concatBytes(ED25519_SPKI_PREFIX, pinnedRootPubRaw)),
-      format: 'der',
-      type: 'spki',
-    });
-    return nc.verify(null, msg, pubKey, sigBytes);
-  }
   if (globalThis.crypto?.subtle) {
     try {
       const pubKey = await globalThis.crypto.subtle.importKey(
@@ -493,18 +672,7 @@ export async function sealRequestEnvelopeJs(opts: {
 }): Promise<SealedRequestEnvelope> {
   const alg = opts.alg || ADSOS_ENC_ALG_P256;
   const serverPubRaw = base64UrlDecode(opts.serverPubB64u);
-  let nonceRaw: Uint8Array;
-  if (opts.deterministicNonceRaw) {
-    nonceRaw = opts.deterministicNonceRaw;
-  } else {
-    nonceRaw = new Uint8Array(16);
-    const nc = await getNodeCrypto();
-    if (nc) {
-      nonceRaw.set(nc.randomBytes(16));
-    } else {
-      globalThis.crypto.getRandomValues(nonceRaw);
-    }
-  }
+  const nonceRaw = opts.deterministicNonceRaw ? new Uint8Array(opts.deterministicNonceRaw) : getRandomBytes(16);
   const nonceB64u = base64UrlEncode(nonceRaw);
   const { epkRaw, sharedZ } =
     alg === ADSOS_ENC_ALG_X25519
@@ -628,7 +796,7 @@ export async function sealResponseEnvelopeForTest(opts: {
 
 /**
  * React Native TurboModule / NativeModules security bridge (`AdsosNativeSecurity`)
- * with transparent JS/Node/WebCrypto `adsos-enc-v1` implementation fallback.
+ * with transparent WebCrypto + BigInt ECC `adsos-enc-v1` fallback (Metro/Hermes safe).
  */
 export class AdsosSecurityBridge {
   private readonly nativeModule: NativeSecurityModuleLike | null;
@@ -676,6 +844,7 @@ export class AdsosSecurityBridge {
   }
 
   async verifyKeyManifest(config: AppCryptoConfig, pinnedRootPubB64u: string): Promise<boolean> {
+    if (!validateSpkiPins(config.spki_pins_sha256)) return false;
     if (this.nativeModule?.verifyKeyManifest) {
       return this.nativeModule.verifyKeyManifest({
         canonical_manifest: buildCanonicalManifestString(config),

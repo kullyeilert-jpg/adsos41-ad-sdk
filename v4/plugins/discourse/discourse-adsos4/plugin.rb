@@ -42,6 +42,15 @@ after_initialize do
       /v1/public/privacy/visitor-dsar
     ].freeze
 
+    def self.valid_https_origin?(raw)
+      s = raw.to_s.strip.sub(%r{/+$}, '')
+      return false if s.empty?
+      uri = URI.parse(s)
+      uri.scheme.to_s.downcase == 'https' && !uri.host.to_s.empty?
+    rescue StandardError
+      false
+    end
+
     def self.bundled_config
       cfg_path = File.expand_path('../adsos4-config.json', __FILE__)
       return {} unless File.exist?(cfg_path)
@@ -91,19 +100,23 @@ after_initialize do
     def self.settings_snapshot
       cfg = bundled_config
       default_zone = SiteSetting.adsos4_default_zone_id.presence || SiteSetting.adsos4_zone_id.presence || cfg['default_zone_id'].presence || cfg['zone_id'].to_s
+      raw_display_origin = (SiteSetting.adsos4_display_origin.presence || cfg['display_origin'].presence || cfg['sdk_origin'].presence || cfg['cdn_origin']).to_s.sub(%r{/+$}, '')
+      raw_sdk_origin = ((SiteSetting.respond_to?(:adsos4_sdk_origin) ? SiteSetting.adsos4_sdk_origin.presence : nil) || cfg['sdk_origin'].presence || cfg['cdn_origin']).to_s.sub(%r{/+$}, '')
+      raw_cdn_origin = cfg['cdn_origin'].to_s.sub(%r{/+$}, '')
+      raw_pub_origin = (SiteSetting.adsos4_publisher_api_origin.presence || cfg['publisher_api_origin']).to_s.sub(%r{/+$}, '')
       {
         brand_id: (SiteSetting.adsos4_brand_id.presence || cfg['brand_id']).to_s,
         proxy_secret:,
         site_id: (SiteSetting.adsos4_site_id.presence || cfg['site_id']).to_s,
         default_zone_id: default_zone.to_s,
-        display_origin: (SiteSetting.adsos4_display_origin.presence || cfg['display_origin'].presence || cfg['sdk_origin'].presence || cfg['cdn_origin']).to_s.sub(%r{/+$}, ''),
-        sdk_origin: ((SiteSetting.respond_to?(:adsos4_sdk_origin) ? SiteSetting.adsos4_sdk_origin.presence : nil) || cfg['sdk_origin'].presence || cfg['cdn_origin']).to_s.sub(%r{/+$}, ''),
-        cdn_origin: cfg['cdn_origin'].to_s.sub(%r{/+$}, ''),
+        display_origin: valid_https_origin?(raw_display_origin) ? raw_display_origin : '',
+        sdk_origin: valid_https_origin?(raw_sdk_origin) ? raw_sdk_origin : '',
+        cdn_origin: valid_https_origin?(raw_cdn_origin) ? raw_cdn_origin : '',
         sdk_url: ((SiteSetting.respond_to?(:adsos4_sdk_url) ? SiteSetting.adsos4_sdk_url.presence : nil) || cfg['sdk_url']).to_s.strip,
         universal_sdk_url: ((SiteSetting.respond_to?(:adsos4_universal_sdk_url) ? SiteSetting.adsos4_universal_sdk_url.presence : nil) || cfg['universal_sdk_url']).to_s.strip,
         sri_sha384: ((SiteSetting.respond_to?(:adsos4_sri_sha384) ? SiteSetting.adsos4_sri_sha384.presence : nil) || cfg['sri_sha384'].presence || cfg['sdk_sri']).to_s.strip,
         universal_sri_sha384: ((SiteSetting.respond_to?(:adsos4_universal_sri_sha384) ? SiteSetting.adsos4_universal_sri_sha384.presence : nil) || cfg['universal_sri_sha384']).to_s.strip,
-        publisher_api_origin: (SiteSetting.adsos4_publisher_api_origin.presence || cfg['publisher_api_origin']).to_s.sub(%r{/+$}, ''),
+        publisher_api_origin: valid_https_origin?(raw_pub_origin) ? raw_pub_origin : '',
         placements: SiteSetting.adsos4_placements.to_s,
         format: SiteSetting.adsos4_format.presence || 'banner',
         locale: SiteSetting.adsos4_locale.presence || cfg['locale'].presence || 'auto',
@@ -145,48 +158,65 @@ after_initialize do
         if method == 'OPTIONS'
           return head :no_content
         end
-        origin = SiteSetting.adsos4_display_origin.to_s.sub(%r{/+$}, '')
+        origin = SiteSetting.adsos4_display_origin.to_s.strip.sub(%r{/+$}, '')
         return render(json: { ok: false, error: 'proxy_unconfigured' }, status: 503) if origin.empty?
-
-        query = request.query_string.to_s
-        request_uri = query.empty? ? path : "#{path}?#{query}"
-        uri = URI.parse(origin + request_uri)
-        http = Net::HTTP.new(uri.host, uri.port)
-        http.use_ssl = uri.scheme == 'https'
-        http.verify_mode = OpenSSL::SSL::VERIFY_PEER if http.use_ssl?
-        http.open_timeout = 5
-        http.read_timeout = 5
-
-        req = if method == 'POST'
-          Net::HTTP::Post.new(uri.request_uri)
-        else
-          Net::HTTP::Get.new(uri.request_uri)
+        unless Adsos4Discourse.valid_https_origin?(origin)
+          return render json: { ok: false, error: 'insecure_display_origin' }, status: 403
         end
 
-        brand_id = SiteSetting.adsos4_brand_id.to_s.strip
-        site_id = SiteSetting.adsos4_site_id.to_s.strip
-        fwd_for = request.remote_ip.to_s.strip
-        fwd_ua = request.user_agent.to_s.strip[0, 512]
-        ts = Time.now.to_i.to_s
+        begin
+          query = request.query_string.to_s
+          request_uri = query.empty? ? path : "#{path}?#{query}"
+          uri = URI.parse(origin + request_uri)
+          if uri.scheme != 'https'
+            return render json: { ok: false, error: 'insecure_display_origin' }, status: 403
+          end
+          http = Net::HTTP.new(uri.host, uri.port)
+          http.use_ssl = true
+          http.verify_mode = OpenSSL::SSL::VERIFY_PEER
+          http.open_timeout = 5
+          http.read_timeout = 5
 
-        req['Content-Type'] = 'application/json' if method == 'POST'
-        req['X-AdsOS-Brand-ID'] = brand_id unless brand_id.empty?
-        req['X-AdsOS-Forwarded-For'] = fwd_for unless fwd_for.empty?
-        unless fwd_ua.empty?
-          req['X-AdsOS-Forwarded-UA'] = fwd_ua
-          req['User-Agent'] = fwd_ua
-        end
-        req['X-AdsOS-Proxy-Site-ID'] = site_id
-        req['X-AdsOS-Proxy-Timestamp'] = ts
-        if !fwd_for.empty? && (signing_key = Adsos4Discourse.proxy_secret.to_s.strip).present?
-          canonical = "#{ts}\n#{site_id}\n#{fwd_for}\n#{fwd_ua}\n#{method}\n#{request_uri}"
-          req['X-AdsOS-Proxy-Signature'] = OpenSSL::HMAC.hexdigest('SHA256', signing_key, canonical)
-        end
+          req = if method == 'POST'
+            Net::HTTP::Post.new(uri.request_uri)
+          else
+            Net::HTTP::Get.new(uri.request_uri)
+          end
 
-        req.body = request.raw_post if method == 'POST'
-        resp = http.request(req)
-        ct = resp['content-type'] || (path.end_with?('.js') ? 'application/javascript; charset=utf-8' : 'application/json')
-        render plain: resp.body, content_type: ct, status: resp.code.to_i
+          brand_id = SiteSetting.adsos4_brand_id.to_s.strip
+          site_id = SiteSetting.adsos4_site_id.to_s.strip
+          fwd_for = request.remote_ip.to_s.strip
+          fwd_ua = request.user_agent.to_s.strip[0, 512]
+          ts = Time.now.to_i.to_s
+
+          req['Content-Type'] = 'application/json' if method == 'POST'
+          req['X-AdsOS-Brand-ID'] = brand_id unless brand_id.empty?
+          req['X-AdsOS-Forwarded-For'] = fwd_for unless fwd_for.empty?
+          unless fwd_ua.empty?
+            req['X-AdsOS-Forwarded-UA'] = fwd_ua
+            req['User-Agent'] = fwd_ua
+          end
+          req['X-AdsOS-Proxy-Site-ID'] = site_id
+          req['X-AdsOS-Proxy-Timestamp'] = ts
+          if !fwd_for.empty? && (signing_key = Adsos4Discourse.proxy_secret.to_s.strip).present?
+            canonical = "#{ts}\n#{site_id}\n#{fwd_for}\n#{fwd_ua}\n#{method}\n#{request_uri}"
+            req['X-AdsOS-Proxy-Signature'] = OpenSSL::HMAC.hexdigest('SHA256', signing_key, canonical)
+          end
+
+          req.body = request.raw_post if method == 'POST'
+          resp = http.request(req)
+          default_ct = if path.end_with?('.css')
+            'text/css; charset=utf-8'
+          elsif path.end_with?('.js', '.mjs')
+            'application/javascript; charset=utf-8'
+          else
+            'application/json'
+          end
+          ct = resp['content-type'] || default_ct
+          render plain: resp.body, content_type: ct, status: resp.code.to_i
+        rescue StandardError
+          render json: { ok: false, error: 'upstream_proxy_failed' }, status: 502
+        end
       end
 
       def ads_txt

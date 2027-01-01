@@ -201,7 +201,7 @@ test('WeChat Mini-Program P2-6 two-brand eventsOrigin and sdkConfig routing with
 });
 
 
-test('WeChat Mini-Program commercial UI: in-frame corner pill, 4 presentations, L1 style tokens, and rewarded end-card', () => {
+test('WeChat Mini-Program commercial UI: in-frame corner pill, 4 presentations, L1 style tokens, and server-verified rewarded end-card', async () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const wxml = fs.readFileSync(path.resolve(__dirname, '../components/adsos-ad/adsos-ad.wxml'), 'utf8');
@@ -232,7 +232,7 @@ test('WeChat Mini-Program commercial UI: in-frame corner pill, 4 presentations, 
   assert.equal(wxSdk.resolvePresentation({ presentation: 'miniapp_card', format: 'miniapp_card' }), 'native');
   assert.equal(wxSdk.resolvePresentation({ presentation: 'rewarded_video' }), 'rewarded');
 
-  // Exercise Component() rewarded countdown -> unlock -> end-card lifecycle
+  // Exercise Component() rewarded countdown -> server-verified unlock -> end-card lifecycle
   let capturedDef = null;
   const prevComp = globalThis.Component;
   globalThis.Component = (def) => { capturedDef = def; };
@@ -245,37 +245,47 @@ test('WeChat Mini-Program commercial UI: in-frame corner pill, 4 presentations, 
     else globalThis.Component = prevComp;
   }
   assert.ok(capturedDef);
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, results: [{ ok: true, reward_claimed: true, reward_status: 'claimed', reward_id: 'rw_wx_1' }] }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const events = [];
   const inst = {
-    data: Object.assign({}, capturedDef.data, { endpoint: '', zoneId: 'z1', locale: 'zh-CN', countdownSec: 2 }),
+    data: Object.assign({}, capturedDef.data, { endpoint: `http://127.0.0.1:${srv.address().port}`, zoneId: 'z1', locale: 'zh-CN', countdownSec: 2 }),
     setData(patch) { Object.assign(this.data, patch); },
     triggerEvent(name, detail) { events.push({ name, detail }); },
   };
   Object.keys(capturedDef.methods).forEach((k) => { inst[k] = capturedDef.methods[k].bind(inst); });
-  inst.applyDecision({
-    requestId: 'r_rew_wx',
-    presentation: 'rewarded',
-    title: '限时福利',
-    cta: '立即领取',
-    style: { tokens: { cta_bg: '#1d4ed8' } },
-    trackers: { impression: 'https://a.test/i?rid=r_rew_wx&exp=9&sig=s', viewability: '', click: '' }
-  });
-  assert.equal(inst.data.presentationMode, 'rewarded');
-  assert.equal(inst.data.canCloseModal, false);
-  inst.onClose();
-  assert.equal(inst.data.visible, true, 'must not close before countdown completes');
-  inst.tickCountdown();
-  assert.equal(inst.data.rewardUnlocked, false);
-  inst.tickCountdown();
-  assert.equal(inst.data.rewardUnlocked, true);
-  assert.equal(inst.data.showEndCard, true);
-  assert.equal(inst.data.canCloseModal, true);
-  assert.ok(events.some((e) => e.name === 'reward' && e.detail.rewardUnlocked === true));
-  inst.cleanupObservers();
+  try {
+    inst.applyDecision({
+      requestId: 'r_rew_wx',
+      presentation: 'rewarded',
+      title: '限时福利',
+      cta: '立即领取',
+      style: { tokens: { cta_bg: '#1d4ed8' } },
+      trackers: { impression: 'https://a.test/i?rid=r_rew_wx&exp=9&sig=s', viewability: '', click: '' }
+    });
+    assert.equal(inst.data.presentationMode, 'rewarded');
+    assert.equal(inst.data.canCloseModal, false);
+    inst.onClose();
+    assert.equal(inst.data.visible, true, 'must not close before countdown completes');
+    inst.tickCountdown();
+    assert.equal(inst.data.rewardUnlocked, false);
+    inst.tickCountdown();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(inst.data.rewardUnlocked, true);
+    assert.equal(inst.data.showEndCard, true);
+    assert.equal(inst.data.canCloseModal, true);
+    assert.ok(events.some((e) => e.name === 'reward' && e.detail.rewardUnlocked === true));
+  } finally {
+    inst.cleanupObservers();
+    srv.close();
+  }
 });
 
 
-test('WeChat Mini-Program Wave 2 Lane J: zoneControls, rewardPolicy (+500 Gems), promoCode, appNativeRequireViewport1px, and hideAfterClickSec', () => {
+test('WeChat Mini-Program Wave 2 Lane J: zoneControls, rewardPolicy (+500 Gems), promoCode, appNativeRequireViewport1px, and hideAfterClickSec', async () => {
   wxSdk.clearHiddenCreatives();
   const zc = wxSdk.resolveZoneControls({
     zoneControls: {
@@ -310,9 +320,14 @@ test('WeChat Mini-Program Wave 2 Lane J: zoneControls, rewardPolicy (+500 Gems),
     if (prevComp === undefined) delete globalThis.Component;
     else globalThis.Component = prevComp;
   }
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, results: [{ ok: true, reward_claimed: true, reward_status: 'claimed', reward_id: 'rw_wx_j' }] }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const events = [];
   const inst = {
-    data: Object.assign({}, capturedDef.data, { endpoint: '', zoneId: 'z1', locale: 'en', countdownSec: 2 }),
+    data: Object.assign({}, capturedDef.data, { endpoint: `http://127.0.0.1:${srv.address().port}`, zoneId: 'z1', locale: 'en', countdownSec: 2 }),
     setData(patch) { Object.assign(this.data, patch); },
     triggerEvent(name, detail) { events.push({ name, detail }); },
   };
@@ -329,20 +344,25 @@ test('WeChat Mini-Program Wave 2 Lane J: zoneControls, rewardPolicy (+500 Gems),
     landingUrl: 'https://adv.example/wx',
     trackers: { impression: 'https://a.test/i?rid=r_wx_j&exp=9&sig=s', viewability: '', click: '' }
   };
-  inst.applyDecision(dec);
-  assert.equal(inst.data.promoCode, 'WX500');
-  assert.equal(inst.data.videoMuted, false);
-  assert.equal(inst.requiresPixelGate(dec), true);
-  assert.match(inst.data.rewardCapsuleText, /\+500 Gems/);
-  inst.tickCountdown();
-  inst.tickCountdown();
-  assert.equal(inst.data.rewardCapsuleText, '+500 Gems Unlocked ✓');
-  assert.ok(events.some((e) => e.name === 'reward' && e.detail.rewardAmount === 500 && e.detail.rewardItem === 'Gems'));
-  inst.onTap();
-  assert.equal(inst.data.visible, false);
-  assert.equal(wxSdk.isCreativeHidden(dec), true);
-  wxSdk.clearHiddenCreatives();
-  inst.cleanupObservers();
+  try {
+    inst.applyDecision(dec);
+    assert.equal(inst.data.promoCode, 'WX500');
+    assert.equal(inst.data.videoMuted, false);
+    assert.equal(inst.requiresPixelGate(dec), true);
+    assert.match(inst.data.rewardCapsuleText, /\+500 Gems/);
+    inst.tickCountdown();
+    inst.tickCountdown();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(inst.data.rewardCapsuleText, '+500 Gems Unlocked ✓');
+    assert.ok(events.some((e) => e.name === 'reward' && e.detail.rewardAmount === 500 && e.detail.rewardItem === 'Gems'));
+    inst.onTap();
+    assert.equal(inst.data.visible, false);
+    assert.equal(wxSdk.isCreativeHidden(dec), true);
+  } finally {
+    wxSdk.clearHiddenCreatives();
+    inst.cleanupObservers();
+    srv.close();
+  }
 });
 
 test('WeChat Mini-Program Wave 15: miniapp_session collects runtime telemetry and tags devtools honestly without spoofing', async () => {

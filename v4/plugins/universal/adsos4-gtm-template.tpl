@@ -48,7 +48,7 @@ const callInWindow = require('callInWindow');
 const copyFromWindow = require('copyFromWindow');
 
 const origin = (data.proxyOrigin || data.displayOrigin || '').replace(/\/+$/, '');
-if (!origin) {
+if (!origin || origin.indexOf('https://') !== 0) {
   data.gtmOnFailure();
   return;
 }

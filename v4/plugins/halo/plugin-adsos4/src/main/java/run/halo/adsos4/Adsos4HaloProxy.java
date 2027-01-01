@@ -75,6 +75,22 @@ public class Adsos4HaloProxy {
   private static final java.util.regex.Pattern CUSTOM_SDK_PATTERN =
       java.util.regex.Pattern.compile("^/sdk/custom/[0-9a-f]{64}/[A-Za-z0-9._/-]+\\.(js|mjs|json|css|map)$");
 
+  public static boolean isValidHttpsOrigin(String origin) {
+    if (origin == null) {
+      return false;
+    }
+    String trimmed = origin.trim().replaceAll("/+$", "");
+    if (trimmed.isEmpty()) {
+      return false;
+    }
+    try {
+      URI u = URI.create(trimmed);
+      return "https".equalsIgnoreCase(u.getScheme()) && u.getHost() != null && !u.getHost().isEmpty();
+    } catch (Exception ignored) {
+      return false;
+    }
+  }
+
   private static String resolveAllowedContentType(String cleanPath) {
     if (cleanPath == null || cleanPath.isEmpty() || cleanPath.contains("..") || cleanPath.contains("//")) {
       return null;
@@ -171,6 +187,11 @@ public class Adsos4HaloProxy {
             return Mono.just(ResponseEntity.status(503)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"ok\":false,\"error\":\"proxy_unconfigured\"}"));
+          }
+          if (!isValidHttpsOrigin(displayOrigin)) {
+            return Mono.just(ResponseEntity.status(403)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"ok\":false,\"error\":\"insecure_display_origin\"}"));
           }
           if ("OPTIONS".equalsIgnoreCase(method)) {
             return Mono.just(ResponseEntity.noContent().build());
@@ -311,6 +332,9 @@ public class Adsos4HaloProxy {
     if (resolveAllowedContentType(cleanPath) == null) {
       throw new IllegalArgumentException("forbidden_proxy_path");
     }
+    if (!isValidHttpsOrigin(displayOrigin)) {
+      throw new IllegalArgumentException("insecure_display_origin");
+    }
     String reqUri = cleanPath + (query.isEmpty() ? "" : "?" + query);
     HttpClient client = HttpClient.newBuilder()
         .sslContext(SSLContext.getDefault())
@@ -356,7 +380,7 @@ public class Adsos4HaloProxy {
 
   public static String syncAdsTxt(String publisherApiOrigin, String displayOrigin, String brandId, String siteId) throws Exception {
     String base = (publisherApiOrigin != null && !publisherApiOrigin.isEmpty() ? publisherApiOrigin : displayOrigin);
-    if (base == null || base.isEmpty() || siteId == null || siteId.isEmpty()) {
+    if (base == null || base.isEmpty() || !isValidHttpsOrigin(base) || siteId == null || siteId.isEmpty()) {
       return "";
     }
     HttpClient client = HttpClient.newBuilder()

@@ -733,6 +733,8 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
     private var deferComplianceReveal = false
     private var foreground = true
     private var anchored = false
+    private var anchorInFlight = false
+    private var anchorCompleted = false
     private var viewAnchorSig: String = ""
     private var firstViewableAt: String = ""
     private var continuousVisibleMs: Int64 = 0
@@ -944,6 +946,8 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
         pendingShowClose = false
         deferComplianceReveal = false
         anchored = false
+        anchorInFlight = false
+        anchorCompleted = false
         viewAnchorSig = ""
         firstViewableAt = ""
         continuousVisibleMs = 0
@@ -1750,11 +1754,17 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
         if visibleNow {
             if !self.anchored {
                 self.anchored = true
+                self.anchorInFlight = true
+                self.anchorCompleted = false
                 self.lastTickAt = now
                 let anchor = self.viewAnchorSig.isEmpty ? (current.viewAnchorToken ?? "") : self.viewAnchorSig
                 let firstAt = self.firstViewableAt
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    defer {
+                        self.anchorInFlight = false
+                        self.anchorCompleted = true
+                    }
                     if let res = try? await self.client.trackViewabilityWithAnchor(
                         current, visibleRatioBps: ratioBps, continuousVisibleMs: 0, pageVisible: true,
                         viewAnchorSig: anchor, firstViewableAt: firstAt
@@ -1766,7 +1776,8 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
             } else if let prev = self.lastTickAt {
                 self.continuousVisibleMs += Int64(max(0, now.timeIntervalSince(prev) * 1000.0))
                 self.lastTickAt = now
-                if self.continuousVisibleMs >= minVisibleMs {
+                // High-RTT guard (R3-08): wait for Phase-1 first_viewable_at anchor completion before emitting Phase-2.
+                if self.continuousVisibleMs >= minVisibleMs && !self.anchorInFlight && self.anchorCompleted {
                     let elapsed = self.continuousVisibleMs
                     let anchor = self.viewAnchorSig.isEmpty ? (current.viewAnchorToken ?? "") : self.viewAnchorSig
                     let firstAt = self.firstViewableAt

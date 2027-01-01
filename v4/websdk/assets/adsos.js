@@ -691,6 +691,11 @@
         if (safeCtaCol) mergedTokens.cta_text = safeCtaCol;
         return;
       }
+      if (k === 'accent_color' || k === 'cta_bg' || k === 'bg_color' || k === 'text_color' || k === 'border_color') {
+        var safeTokCol = sanitizeSafeCssColor(val);
+        if (safeTokCol) mergedTokens[k] = safeTokCol;
+        return;
+      }
       mergedTokens[k] = tok[k];
     });
 
@@ -5160,8 +5165,8 @@
     bar.setAttribute('data-adsos-compact', isCompactChip ? '1' : '0');
     if (isCompactChip) bar.setAttribute('data-adsos-expanded', '0');
     var panelFont = themeTokens.font_family || 'system-ui,-apple-system,sans-serif';
-    var panelAccent = themeTokens.accent_color || themeTokens.cta_bg || '#38bdf8';
-    var panelAccentTxt = themeTokens.cta_text || computeContrastTextColor(panelAccent, '#0f172a');
+    var panelAccent = sanitizeSafeCssColor(themeTokens.accent_color) || sanitizeSafeCssColor(themeTokens.cta_bg) || '#38bdf8';
+    var panelAccentTxt = sanitizeSafeCssColor(themeTokens.cta_text) || computeContrastTextColor(panelAccent, '#0f172a');
     var panelRad = themeTokens.border_radius || '10px';
     var panelBg = (!isOverlayBar && !themeDark) ? 'rgba(255,255,255,0.96)' : 'rgba(15,23,42,0.94)';
     var panelBorder = (!isOverlayBar && !themeDark) ? '#cbd5e1' : 'rgba(255,255,255,0.14)';
@@ -6375,6 +6380,9 @@
         if (typeof compAttachParent.appendChild === 'function') {
           compAttachParent.appendChild(activeCompBar);
         }
+        if (typeof container.__adsosRepositionPromo__ === 'function') {
+          container.__adsosRepositionPromo__();
+        }
       };
     }
     // Keep container overflow:hidden for strict 0px IAB slot clipping, temporarily opening to visible while feedback popover is expanded.
@@ -6823,6 +6831,33 @@
     }
     mount.appendChild(iframe);
 
+    var isRtlLayoutContext = function (el) {
+      try {
+        if (el && typeof el.getAttribute === 'function') {
+          var ownDir = String(el.getAttribute('dir') || '').trim().toLowerCase();
+          if (ownDir === 'rtl') return true;
+          if (ownDir === 'ltr') return false;
+        }
+        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && el) {
+          var dcs = window.getComputedStyle(el);
+          if (dcs && dcs.direction) return String(dcs.direction).toLowerCase() === 'rtl';
+        }
+        if (el && typeof el.closest === 'function') {
+          var dirAnc = el.closest('[dir]');
+          if (dirAnc && typeof dirAnc.getAttribute === 'function') {
+            var ancDir = String(dirAnc.getAttribute('dir') || '').trim().toLowerCase();
+            if (ancDir === 'rtl') return true;
+            if (ancDir === 'ltr') return false;
+          }
+        }
+        if (typeof document !== 'undefined' && document.documentElement) {
+          var docDir = String(document.documentElement.dir || (typeof document.documentElement.getAttribute === 'function' ? document.documentElement.getAttribute('dir') : '') || '').trim().toLowerCase();
+          if (docDir === 'rtl') return true;
+        }
+      } catch (_) {}
+      return false;
+    };
+
     // Mount sleek copyable promoCode pill whenever the rendered creative does not already embed an inline promo button
     // (covers banner, overlay, and server-rendered kol_post/kol_livestream_pin creatives with 0px IAB slot inflation).
     var overlayPromoCode = sanitizePromoCode(d.promoCode || d.promo_code);
@@ -6833,8 +6868,135 @@
       promoPill.setAttribute('data-adsos-promo-code', overlayPromoCode);
       promoPill.setAttribute('title', 'Click to copy promo code');
       promoPill.textContent = 'Code: ' + overlayPromoCode + ' 📋';
-      var promoAccent = themeOpts.tokens.accent_color || themeOpts.tokens.cta_bg || '#38bdf8';
-      promoPill.style.cssText = 'position:absolute;bottom:8px;right:8px;z-index:19;display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;border:1px dashed ' + promoAccent + ';background:rgba(15,23,42,0.88);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#f8fafc;font:700 10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.28);max-width:calc(100% - 16px);';
+      var promoAccent = sanitizeSafeCssColor(themeOpts.tokens.accent_color) || sanitizeSafeCssColor(themeOpts.tokens.cta_bg) || '#38bdf8';
+      var promoIsRtl = isRtlLayoutContext(mount) || isRtlLayoutContext(container);
+      promoPill.setAttribute('dir', promoIsRtl ? 'rtl' : 'ltr');
+      promoPill.setAttribute('data-adsos-promo-dir', promoIsRtl ? 'rtl' : 'ltr');
+      var promoBaseCss = 'position:absolute;z-index:19;display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;border:1px dashed ' + promoAccent + ';background:rgba(15,23,42,0.88);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#f8fafc;font:700 10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.28);max-width:calc(100% - 16px);unicode-bidi:isolate;box-sizing:border-box;';
+      var applyPromoPlacement = function (corner, posCss) {
+        promoPill.setAttribute('data-adsos-promo-corner', corner);
+        promoPill.style.cssText = promoBaseCss + posCss;
+      };
+      var repositionPromoPill = function () {
+        try {
+          var rtlNow = isRtlLayoutContext(mount) || isRtlLayoutContext(container);
+          promoPill.setAttribute('dir', rtlNow ? 'rtl' : 'ltr');
+          promoPill.setAttribute('data-adsos-promo-dir', rtlNow ? 'rtl' : 'ltr');
+          var hostRect = (typeof mount.getBoundingClientRect === 'function') ? mount.getBoundingClientRect() : null;
+          if (!hostRect || !(hostRect.width > 0) || !(hostRect.height > 0)) {
+            hostRect = { left: 0, top: 0, right: width || 300, bottom: height || 250, width: width || 300, height: height || 250 };
+          }
+          var hostW = hostRect.width;
+          var hostH = hostRect.height;
+          var pRect = (typeof promoPill.getBoundingClientRect === 'function') ? promoPill.getBoundingClientRect() : null;
+          var pillW = (pRect && pRect.width > 0 && pRect.width < hostW) ? pRect.width : Math.min(Math.max(88, promoPill.textContent.length * 6.5 + 20), Math.max(60, hostW - 16));
+          var pillH = (pRect && pRect.height > 0 && pRect.height < hostH) ? pRect.height : 22;
+          var inset = hostH <= 64 ? 4 : 8;
+          var slotArea = Math.max(1, hostW * hostH);
+
+          var obstacles = [];
+          var seenObs = [];
+          var addObstacleEl = function (el, isInteractiveCta) {
+            if (!el || el === promoPill || seenObs.indexOf(el) !== -1) return;
+            seenObs.push(el);
+            if (typeof el.getBoundingClientRect !== 'function') return;
+            var r = el.getBoundingClientRect();
+            if (!r || !(r.width > 0) || !(r.height > 0)) return;
+            if (isInteractiveCta && (r.width * r.height) >= slotArea * 0.65) return;
+            obstacles.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+          };
+          var scanRoots = mount === container ? [mount] : [mount, container];
+          for (var sri = 0; sri < scanRoots.length; sri++) {
+            var sr = scanRoots[sri];
+            if (!sr || typeof sr.querySelectorAll !== 'function') continue;
+            var chromeEls = sr.querySelectorAll('[data-adsos-compliance="1"], [data-adsos-close="1"], [data-adsos-feedback="1"], [data-adsos-ad-label="1"]');
+            for (var ci = 0; ci < chromeEls.length; ci++) addObstacleEl(chromeEls[ci], false);
+            var ctaEls = sr.querySelectorAll('[data-adsos-cta], [data-adsos-video-cta], button:not([data-adsos-promo-code]), a[href]');
+            for (var ai = 0; ai < ctaEls.length; ai++) addObstacleEl(ctaEls[ai], true);
+          }
+          if (activeCompBar && seenObs.indexOf(activeCompBar) === -1) {
+            addObstacleEl(activeCompBar, false);
+          }
+          // Reserve video footer CTA / mute gutter inside sandboxed video frames so promoPill stays clear of player controls.
+          if (isVideoCreative && hostH >= 120) {
+            obstacles.push({ left: hostRect.left, top: hostRect.bottom - 48, right: hostRect.right, bottom: hostRect.bottom });
+          }
+
+          var rectOverlapArea = function (a, b, pad) {
+            var ox = Math.max(0, Math.min(a.right + pad, b.right) - Math.max(a.left - pad, b.left));
+            var oy = Math.max(0, Math.min(a.bottom + pad, b.bottom) - Math.max(a.top - pad, b.top));
+            return ox * oy;
+          };
+          var candidates = rtlNow
+            ? ['bottom-left', 'bottom-right', 'top-right', 'top-left']
+            : ['bottom-right', 'bottom-left', 'top-left', 'top-right'];
+          var makeCandidateBox = function (corner) {
+            if (corner === 'bottom-right') {
+              return {
+                box: { left: hostRect.right - inset - pillW, top: hostRect.bottom - inset - pillH, right: hostRect.right - inset, bottom: hostRect.bottom - inset },
+                css: 'bottom:' + inset + 'px;right:' + inset + 'px;top:auto;left:auto;',
+              };
+            }
+            if (corner === 'bottom-left') {
+              return {
+                box: { left: hostRect.left + inset, top: hostRect.bottom - inset - pillH, right: hostRect.left + inset + pillW, bottom: hostRect.bottom - inset },
+                css: 'bottom:' + inset + 'px;left:' + inset + 'px;top:auto;right:auto;',
+              };
+            }
+            if (corner === 'top-left') {
+              return {
+                box: { left: hostRect.left + inset, top: hostRect.top + inset, right: hostRect.left + inset + pillW, bottom: hostRect.top + inset + pillH },
+                css: 'top:' + inset + 'px;left:' + inset + 'px;bottom:auto;right:auto;',
+              };
+            }
+            return {
+              box: { left: hostRect.right - inset - pillW, top: hostRect.top + inset, right: hostRect.right - inset, bottom: hostRect.top + inset + pillH },
+              css: 'top:' + inset + 'px;right:' + inset + 'px;bottom:auto;left:auto;',
+            };
+          };
+
+          var bestCorner = candidates[0];
+          var bestCss = makeCandidateBox(bestCorner).css;
+          var bestOverlap = Infinity;
+          for (var cdi = 0; cdi < candidates.length; cdi++) {
+            var cname = candidates[cdi];
+            var cand = makeCandidateBox(cname);
+            var totalOv = 0;
+            for (var oi = 0; oi < obstacles.length; oi++) {
+              totalOv += rectOverlapArea(cand.box, obstacles[oi], 2);
+            }
+            if (totalOv === 0) {
+              bestCorner = cname;
+              bestCss = cand.css;
+              bestOverlap = 0;
+              break;
+            }
+            if (totalOv < bestOverlap) {
+              bestOverlap = totalOv;
+              bestCorner = cname;
+              bestCss = cand.css;
+            }
+          }
+          // On compact horizontal strips where all 4 corners still overlap an edge badge, shift inward clear of the edge badge if space permits.
+          if (bestOverlap > 0 && obstacles.length > 0 && hostW >= pillW + 40) {
+            var maxObsRightW = 0;
+            for (var hi = 0; hi < obstacles.length; hi++) {
+              if (obstacles[hi].right >= hostRect.right - 20) {
+                maxObsRightW = Math.max(maxObsRightW, hostRect.right - obstacles[hi].left);
+              }
+            }
+            if (maxObsRightW > 0 && (maxObsRightW + 8 + pillW + inset) <= hostW) {
+              var shiftedRight = Math.ceil(maxObsRightW + 8);
+              bestCorner = 'bottom-right-shifted';
+              bestCss = 'bottom:' + inset + 'px;right:' + shiftedRight + 'px;top:auto;left:auto;';
+            }
+          }
+          applyPromoPlacement(bestCorner, bestCss);
+        } catch (_) {
+          applyPromoPlacement(promoIsRtl ? 'bottom-left' : 'bottom-right', promoIsRtl ? 'bottom:8px;left:8px;top:auto;right:auto;' : 'bottom:8px;right:8px;top:auto;left:auto;');
+        }
+      };
+      applyPromoPlacement(promoIsRtl ? 'bottom-left' : 'bottom-right', promoIsRtl ? 'bottom:8px;left:8px;top:auto;right:auto;' : 'bottom:8px;right:8px;top:auto;left:auto;');
       promoPill.onclick = function (ev) {
         if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
         if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
@@ -6848,40 +7010,66 @@
         var pProof = d && d.trackers && d.trackers.impression ? parseProofFromUrl(d.trackers.impression) : { rid: d && d.requestId ? d.requestId : '', exp: '', sig: '' };
         emitInteractionBeacon(endpoint, '', pProof, 'promo_code_copy');
       };
+      promoPill.__adsosRepositionPromo__ = repositionPromoPill;
+      container.__adsosRepositionPromo__ = repositionPromoPill;
       mount.appendChild(promoPill);
+      repositionPromoPill();
     }
 
-    // Publisher responsiveScale: proportionally downscale fixed-size banners on narrow/mobile viewports (0px horizontal overflow).
+    // Publisher responsiveScale: proportionally downscale fixed-size banners on narrow/mobile viewports (0px horizontal overflow, DPR/RTL-safe).
     if (wantResponsiveScale && !isFluidFrame && !isRespFrame && !isFixedChrome && width > 0 && height > 0) {
       var scaleHost = tightFrame || container;
+      var measureInnerContentWidth = function (el) {
+        if (!el || typeof el.getBoundingClientRect !== 'function') return 0;
+        var rect = el.getBoundingClientRect();
+        if (!rect || !(rect.width > 0)) return 0;
+        var insetH = 0;
+        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+          var cs = window.getComputedStyle(el);
+          if (cs) {
+            insetH =
+              (parseFloat(cs.paddingLeft || '0') || 0) +
+              (parseFloat(cs.paddingRight || '0') || 0) +
+              (parseFloat(cs.borderLeftWidth || '0') || 0) +
+              (parseFloat(cs.borderRightWidth || '0') || 0);
+          }
+        }
+        return rect.width > insetH ? (rect.width - insetH) : 0;
+      };
       var applyRespScale = function () {
         try {
           var availW = 0;
-          if (tightFrame && isContainerFlexOrGrid && typeof container.getBoundingClientRect === 'function') {
-            var cr = container.getBoundingClientRect();
-            var cPadH = 0;
-            if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-              var pcs = window.getComputedStyle(container);
-              if (pcs) cPadH = (parseFloat(pcs.paddingLeft || '0') || 0) + (parseFloat(pcs.paddingRight || '0') || 0);
-            }
-            if (cr && cr.width > cPadH) availW = cr.width - cPadH;
+          if (tightFrame && isContainerFlexOrGrid) {
+            availW = measureInnerContentWidth(container);
           }
-          if ((!availW || availW <= 0) && container.parentElement && typeof container.parentElement.getBoundingClientRect === 'function') {
-            availW = container.parentElement.getBoundingClientRect().width || 0;
+          if ((!availW || availW <= 0) && container.parentElement) {
+            availW = measureInnerContentWidth(container.parentElement);
           }
-          if ((!availW || availW <= 0) && typeof window !== 'undefined' && typeof window.innerWidth === 'number') {
-            availW = window.innerWidth;
+          // Always use CSS layout viewport width (documentElement.clientWidth excludes classic Win32 scrollbars and is independent of devicePixelRatio).
+          var vpCssW = 0;
+          if (typeof document !== 'undefined' && document.documentElement && typeof document.documentElement.clientWidth === 'number' && document.documentElement.clientWidth > 0) {
+            vpCssW = document.documentElement.clientWidth;
+          } else if (typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0) {
+            vpCssW = window.innerWidth;
+          }
+          if (!availW || availW <= 0) {
+            availW = vpCssW;
+          } else if (vpCssW > 0 && availW > vpCssW) {
+            availW = vpCssW;
           }
           if (availW > 0 && availW < width) {
-            var scale = availW / width;
+            // Use exact floored CSS px box width for scale ratio so width * scale === boxW with 0 sub-pixel DPR=2/3 clipping.
+            var boxW = Math.max(1, Math.floor(availW));
+            var scale = boxW / width;
             var scaledH = Math.max(1, Math.round(height * scale));
+            var scaleIsRtl = isRtlLayoutContext(scaleHost) || isRtlLayoutContext(container);
             if (scaleHost.style) {
-              scaleHost.style.width = Math.floor(availW) + 'px';
+              scaleHost.style.width = boxW + 'px';
               scaleHost.style.height = scaledH + 'px';
               scaleHost.style.minHeight = scaledH + 'px';
             }
             if (tightFrame && !isContainerFlexOrGrid && container.style) {
-              container.style.width = Math.floor(availW) + 'px';
+              container.style.width = boxW + 'px';
               container.style.height = scaledH + 'px';
               container.style.minHeight = scaledH + 'px';
             }
@@ -6889,7 +7077,7 @@
               iframe.style.width = width + 'px';
               iframe.style.maxWidth = 'none';
               iframe.style.height = height + 'px';
-              iframe.style.transformOrigin = 'top left';
+              iframe.style.transformOrigin = scaleIsRtl ? 'top right' : 'top left';
               iframe.style.transform = 'scale(' + scale.toFixed(4) + ')';
             }
             if (typeof container.setAttribute === 'function') {
@@ -6907,12 +7095,18 @@
               container.style.minHeight = height + 'px';
             }
             if (iframe.style) {
+              iframe.style.width = width + 'px';
+              iframe.style.height = height + 'px';
               iframe.style.maxWidth = '100%';
+              iframe.style.transformOrigin = '';
               iframe.style.transform = '';
             }
             if (typeof container.removeAttribute === 'function') {
               container.removeAttribute('data-adsos-responsive-scale');
             }
+          }
+          if (typeof container.__adsosRepositionPromo__ === 'function') {
+            container.__adsosRepositionPromo__();
           }
         } catch (_) {}
       };

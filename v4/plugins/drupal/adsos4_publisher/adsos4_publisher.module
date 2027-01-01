@@ -5,6 +5,17 @@
  */
 declare(strict_types=1);
 
+function adsos4_publisher_is_valid_https_origin(string $origin): bool {
+  $trimmed = rtrim(trim($origin), '/');
+  if ($trimmed === '') {
+    return FALSE;
+  }
+  $parts = parse_url($trimmed);
+  return is_array($parts)
+    && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
+    && !empty($parts['host']);
+}
+
 function adsos4_publisher_bundled_config(): array {
   $file = __DIR__ . '/adsos4-config.json';
   if (!is_file($file)) {
@@ -52,13 +63,25 @@ function adsos4_publisher_get_settings(): array {
   $configuredKey = (string) ($cfg->get('proxy_secret') ?: '');
   $signingKey = $configuredKey !== '' ? $configuredKey : (string) ($bundled['proxy_secret'] ?? '');
   $displayOrigin = rtrim((string) ($cfg->get('display_origin') ?: ($bundled['display_origin'] ?? ($bundled['sdk_origin'] ?? ''))), '/');
+  if (!adsos4_publisher_is_valid_https_origin($displayOrigin)) {
+    $displayOrigin = '';
+  }
   $sdkOrigin = rtrim((string) ($cfg->get('sdk_origin') ?: ($bundled['sdk_origin'] ?? ($bundled['cdn_origin'] ?? ''))), '/');
+  if ($sdkOrigin !== '' && !adsos4_publisher_is_valid_https_origin($sdkOrigin)) {
+    $sdkOrigin = '';
+  }
   $cdnOrigin = rtrim((string) ($cfg->get('cdn_origin') ?: ($bundled['cdn_origin'] ?? '')), '/');
+  if ($cdnOrigin !== '' && !adsos4_publisher_is_valid_https_origin($cdnOrigin)) {
+    $cdnOrigin = '';
+  }
   $sdkUrl = trim((string) ($cfg->get('sdk_url') ?: ($bundled['sdk_url'] ?? '')));
   $universalSdkUrl = trim((string) ($cfg->get('universal_sdk_url') ?: ($bundled['universal_sdk_url'] ?? '')));
   $sriSha384 = trim((string) ($cfg->get('sri_sha384') ?: ($bundled['sri_sha384'] ?? '')));
   $universalSriSha384 = trim((string) ($cfg->get('universal_sri_sha384') ?: ($bundled['universal_sri_sha384'] ?? '')));
   $pubApiOrigin = rtrim((string) ($cfg->get('publisher_api_origin') ?: ($bundled['publisher_api_origin'] ?? '')), '/');
+  if ($pubApiOrigin !== '' && !adsos4_publisher_is_valid_https_origin($pubApiOrigin)) {
+    $pubApiOrigin = '';
+  }
   $brandId = (string) ($cfg->get('brand_id') ?: ($bundled['brand_id'] ?? ''));
   $siteId = (string) ($cfg->get('site_id') ?: ($bundled['site_id'] ?? ''));
   $locale = (string) ($cfg->get('locale') ?: ($bundled['locale'] ?? 'auto'));

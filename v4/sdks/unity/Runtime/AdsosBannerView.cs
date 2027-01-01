@@ -353,6 +353,11 @@ namespace Adsos.Sdk
                         _activeDecision = null;
                         yield break;
                     }
+                    if (_loadedTexture != null)
+                    {
+                        Destroy(_loadedTexture);
+                        _loadedTexture = null;
+                    }
                     _loadedTexture = DownloadHandlerTexture.GetContent(texReq);
                     if (_loadedTexture == null || _loadedTexture.width <= 0 || _loadedTexture.height <= 0)
                     {

@@ -133,27 +133,28 @@ function parseArgs(argv) {
 }
 
 /**
- * Bounded retry for cold regional budget-lease warming on newly touched live zones
- * (204 -> async lease warm -> 200). Never accepts 204 as a pass.
+ * Bounded network-level TCP transient error check.
+ * D-02 Part 1: NEVER retry HTTP 204/no-fill or any HTTP status — only retry genuine
+ * low-level socket drops before an HTTP response is received.
  */
-async function retryOnColdLease(fn, isFilled, offlineFixture, maxAttempts = 4, delayMs = 1200) {
-  const attempts = offlineFixture ? 1 : maxAttempts;
-  let last;
-  for (let i = 0; i < attempts; i++) {
-    last = await fn(i);
-    if (isFilled(last)) return last;
-    if (i < attempts - 1) await new Promise((r) => setTimeout(r, delayMs));
-  }
-  return last;
-}
+const TRANSIENT_TCP_ERR_CODES = new Set([
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'ECONNREFUSED',
+  'UND_ERR_SOCKET',
+]);
 
 /**
  * Node http/https fetch-compatible transport for non-browser native SDK shims
  * (does not inject browser-only `Sec-Fetch-Mode: cors`, enforces TLS 1.3 for HTTPS).
+ * Retries at most 2 times on transient TCP/socket errors only (NEVER on HTTP 204/no-fill).
  */
 function createNativeNodeFetch(extraCaFile) {
   const ca = extraCaFile ? fs.readFileSync(extraCaFile) : undefined;
-  return function nativeNodeFetch(targetUrl, init = {}) {
+  function sendOnce(targetUrl, init = {}) {
     return new Promise((resolve, reject) => {
       const u = new URL(String(targetUrl));
       const isHttps = u.protocol === 'https:';
@@ -205,6 +206,23 @@ function createNativeNodeFetch(extraCaFile) {
       if (rawBody) req.write(rawBody);
       req.end();
     });
+  }
+  return async function nativeNodeFetch(targetUrl, init = {}) {
+    const maxNetworkAttempts = 3;
+    let lastErr;
+    for (let attempt = 0; attempt < maxNetworkAttempts; attempt++) {
+      try {
+        return await sendOnce(targetUrl, init);
+      } catch (err) {
+        lastErr = err;
+        const code = String((err && (err.code || (err.cause && err.cause.code))) || '');
+        if (!TRANSIENT_TCP_ERR_CODES.has(code) || attempt >= maxNetworkAttempts - 1) {
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+      }
+    }
+    throw lastErr;
   };
 }
 
@@ -661,18 +679,13 @@ async function runMiniProgramRealSdks(proxyOrigin, nativeFetch, args, record, ca
     try {
       const cli = new sp.Ctor({ endpoint: proxyOrigin, brandId: args.brandId });
       const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
-      const res = await retryOnColdLease(
-        () =>
-          cli.requestAd({
-            siteId: args.siteId,
-            zoneId: args.zoneId,
-            ...pubOpt,
-            openId: `open_${sp.name}_${runNonce}`,
-            consent: { region: 'NONE', withdrawn: false, denied: false },
-          }),
-        (r) => r && r.status === 200,
-        args.offlineFixture,
-      );
+      const res = await cli.requestAd({
+        siteId: args.siteId,
+        zoneId: args.zoneId,
+        ...pubOpt,
+        openId: `open_${sp.name}_${runNonce}`,
+        consent: { region: 'NONE', withdrawn: false, denied: false },
+      });
       assert.equal(res.status, 200, `${sp.name} expected 200 fill, got ${res.status}`);
       assert.ok(res.body && res.body.decision && res.body.decision.trackers, `${sp.name} missing decision/trackers`);
       if (capturedDecisions) capturedDecisions[sp.name] = res.body.decision;
@@ -744,17 +757,12 @@ async function runOfferwallRealSdk(proxyOrigin, nativeFetch, args, record, captu
     const owSite = args.offerwallSiteId || '';
     const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
     const ow = new AdsosOfferwallClient(proxyOrigin, args.brandId);
-    const offer = await retryOnColdLease(
-      () =>
-        ow.requestOffer({
-          siteId: owSite,
-          zoneId: owZone,
-          ...pubOpt,
-          userId: `ow_live_user_${runNonce}`,
-        }),
-      (r) => r && r.status === 200,
-      args.offlineFixture,
-    );
+    const offer = await ow.requestOffer({
+      siteId: owSite,
+      zoneId: owZone,
+      ...pubOpt,
+      userId: `ow_live_user_${runNonce}`,
+    });
     assert.equal(offer.status, 200, `offerwall requestOffer expected 200, got ${offer.status}`);
     if (capturedDecisions && offer.body?.decision) capturedDecisions.offerwall = offer.body.decision;
     // Exercise commercial Offerwall Task Hall UI helper & mountOfferwall controller
@@ -813,18 +821,13 @@ async function runUniAppRealSdk(proxyOrigin, nativeFetch, args, record, captured
   };
   try {
     const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
-    const res = await retryOnColdLease(
-      () =>
-        uni.requestAd(cfg, {
-          siteId: args.siteId,
-          zoneId: args.zoneId,
-          ...pubOpt,
-          userKey: `uni_live_${runNonce}`,
-          consent: { region: 'NONE', withdrawn: false, denied: false },
-        }),
-      (r) => Boolean(r && r.filled),
-      args.offlineFixture,
-    );
+    const res = await uni.requestAd(cfg, {
+      siteId: args.siteId,
+      zoneId: args.zoneId,
+      ...pubOpt,
+      userKey: `uni_live_${runNonce}`,
+      consent: { region: 'NONE', withdrawn: false, denied: false },
+    });
     assert.equal(res.filled, true, 'uni-app expected filled=true');
     if (capturedDecisions && res.decision) capturedDecisions.uni_app = res.decision;
     const imp = await uni.trackImpression(cfg, res.decision, true);
@@ -869,18 +872,13 @@ async function runReactNativeRealSdk(proxyOrigin, nativeFetch, args, record, cap
     const rn = await import(pathToFileURL(path.join(sdksRoot, 'react-native', 'src', 'index.ts')).href);
     const cfg = { endpoint: proxyOrigin, brandId: args.brandId, fetchImpl: nativeFetch };
     const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
-    const res = await retryOnColdLease(
-      () =>
-        rn.requestAd(cfg, {
-          siteId: args.siteId,
-          zoneId: args.zoneId,
-          ...pubOpt,
-          device: { type: 'mobile', width: 320, height: 50 },
-          consent: { region: 'NONE', withdrawn: false, denied: false },
-        }),
-      (r) => Boolean(r && r.filled),
-      args.offlineFixture,
-    );
+    const res = await rn.requestAd(cfg, {
+      siteId: args.siteId,
+      zoneId: args.zoneId,
+      ...pubOpt,
+      device: { type: 'mobile', width: 320, height: 50 },
+      consent: { region: 'NONE', withdrawn: false, denied: false },
+    });
     assert.equal(res.filled, true, 'react-native expected filled=true');
     if (capturedDecisions && res.decision) capturedDecisions.react_native = res.decision;
     const imp = await rn.trackImpression(cfg, res.decision, true);
@@ -922,17 +920,12 @@ async function runCocosRealSdks(proxyOrigin, nativeFetch, args, record, captured
 
     const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
     const cli = new cocosCreator.AdsosClient({ endpoint: proxyOrigin, brandId: args.brandId, fetchImpl: nativeFetch });
-    const res = await retryOnColdLease(
-      () =>
-        cli.requestAd({
-          siteId: args.siteId,
-          zoneId: args.zoneId,
-          ...pubOpt,
-          consent: { region: 'NONE', withdrawn: false, denied: false },
-        }),
-      (r) => Boolean(r && r.filled),
-      args.offlineFixture,
-    );
+    const res = await cli.requestAd({
+      siteId: args.siteId,
+      zoneId: args.zoneId,
+      ...pubOpt,
+      consent: { region: 'NONE', withdrawn: false, denied: false },
+    });
     assert.equal(res.filled, true, 'cocos-creator expected filled=true');
     if (capturedDecisions && res.decision) capturedDecisions.cocos = res.decision;
     const imp = await cli.trackImpression(res.decision, true);
@@ -951,34 +944,24 @@ async function runCocosRealSdks(proxyOrigin, nativeFetch, args, record, captured
     const adapter = new cocosAdapter.AdsosCocosAdapter(proxyOrigin, args.brandId, { fetchImpl: nativeFetch });
     const rewZone = args.rewardedZoneId || args.vastZoneId || args.zoneId;
     const rewSite = args.rewardedSiteId || '';
-    const rew = await retryOnColdLease(
-      () =>
-        adapter.requestRewardedAd({
-          siteId: rewSite,
-          zoneId: rewZone,
-          ...pubOpt,
-          userKey: `cocos_${runNonce}`,
-        }),
-      (r) => r && r.status === 200,
-      args.offlineFixture,
-    );
+    const rew = await adapter.requestRewardedAd({
+      siteId: rewSite,
+      zoneId: rewZone,
+      ...pubOpt,
+      userKey: `cocos_${runNonce}`,
+    });
     assert.equal(rew.status, 200, `cocos adapter requestRewardedAd expected 200, got ${rew.status}`);
     const proof = cocosCreator.parseTrackerProof(rew.body.decision.trackers.impression);
     const rel = await adapter.releaseOnNoRender(proof.rid, proof.exp, proof.sig, 'cocos_cleanup');
     assert.equal(rel, 200);
     const interZone = args.interstitialZoneId || args.zoneId;
     const interSite = args.interstitialSiteId || (interZone === args.zoneId ? args.siteId : '');
-    const inter = await retryOnColdLease(
-      () =>
-        adapter.requestInterstitialAd({
-          siteId: interSite,
-          zoneId: interZone,
-          ...pubOpt,
-          userKey: `cocos_inter_${runNonce}`,
-        }),
-      (r) => r && r.status === 200,
-      args.offlineFixture,
-    );
+    const inter = await adapter.requestInterstitialAd({
+      siteId: interSite,
+      zoneId: interZone,
+      ...pubOpt,
+      userKey: `cocos_inter_${runNonce}`,
+    });
     assert.equal(inter.status, 200, `cocos adapter requestInterstitialAd expected 200, got ${inter.status}`);
     if (inter.body?.decision?.trackers?.impression) {
       const interProof = cocosCreator.parseTrackerProof(inter.body.decision.trackers.impression);
@@ -1817,7 +1800,7 @@ async function runRealisticMultiSdkHostUiChecks(proxy, args, capturedDecisions, 
           <nav class="mp-tabbar" id="host-tabbar"><span style="color:${mp.accent}">首页</span><span>频道</span><span>收藏</span><span>我的</span></nav>
         </body></html>`,
       );
-      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.platform === 'win32' && args.browser === 'chromium' ? 1 : 2 });
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
       const p = await ctx.newPage();
       try {
         await p.goto(`${proxy.proxyOrigin}${route}`, { waitUntil: 'networkidle' });
@@ -1888,7 +1871,7 @@ async function runRealisticMultiSdkHostUiChecks(proxy, args, capturedDecisions, 
           <footer class="app-tab" id="app-tab"><span>Home</span><span>Discover</span><span>Wallet</span><span>Profile</span></footer>
         </body></html>`,
       );
-      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.platform === 'win32' && args.browser === 'chromium' ? 1 : 2 });
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
       const p = await ctx.newPage();
       try {
         await p.goto(`${proxy.proxyOrigin}${route}`, { waitUntil: 'networkidle' });
@@ -1985,7 +1968,7 @@ async function runRealisticMultiSdkHostUiChecks(proxy, args, capturedDecisions, 
           </script>
         </body></html>`,
       );
-      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: process.platform === 'win32' && args.browser === 'chromium' ? 1 : 2 });
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
       const p = await ctx.newPage();
       try {
         await p.goto(`${proxy.proxyOrigin}${route}`, { waitUntil: 'networkidle' });
@@ -2051,7 +2034,7 @@ async function runRealisticMultiSdkHostUiChecks(proxy, args, capturedDecisions, 
         <style>body{margin:0;padding:12px;background:${theme === 'dark' ? '#020617' : '#f1f5f9'};font-family:system-ui,sans-serif}</style>
         </head><body>${owHtml}</body></html>`,
       );
-      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: process.platform === 'win32' && args.browser === 'chromium' ? 1 : 2 });
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
       const p = await ctx.newPage();
       try {
         await p.goto(`${proxy.proxyOrigin}${route}`, { waitUntil: 'networkidle' });

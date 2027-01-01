@@ -64,22 +64,40 @@ class AdsosNativeAdView @JvmOverloads constructor(
     var onReportFeedback: ((AdsosClient.Decision, String, String) -> Unit)? = null
     var onClose: (() -> Unit)? = null
 
-    fun configure(endpoint: String, brandId: String = "", locale: String = "en") {
-        client = AdsosClient(endpoint, brandId = brandId)
+    fun configure(
+        endpoint: String,
+        brandId: String = "",
+        locale: String = "en",
+        appId: String = context.packageName.orEmpty(),
+    ) {
+        val resolvedAppId = appId.ifBlank { context.packageName.orEmpty() }
+        client = AdsosClient(endpoint, brandId = brandId, appId = resolvedAppId)
         this.locale = locale
     }
 
     fun configure(client: AdsosClient, locale: String = "en") {
+        if (client.appId.isBlank()) {
+            client.appId = context.packageName.orEmpty()
+        }
         this.client = client
         this.locale = locale
     }
 
     fun load(input: AdsosClient.AdInput) {
         val c = client ?: return
-        activeInput = input
+        if (c.appId.isBlank()) {
+            c.appId = (input.appId?.takeIf { it.isNotBlank() } ?: context.packageName.orEmpty())
+        }
+        val resolvedInput = if (input.appId.isNullOrBlank() && c.appId.isNotBlank()) {
+            input.copy(appId = c.appId)
+        } else {
+            input
+        }
+        activeInput = resolvedInput
         rendered = false
+        if (ioExecutor.isShutdown) return
         ioExecutor.execute {
-            runCatching { c.requestAd(input) }.onSuccess { res ->
+            runCatching { c.requestAd(resolvedInput) }.onSuccess { res ->
                 mainHandler.post {
                     when (res) {
                         is AdsosClient.AdResult.Filled -> {
@@ -561,9 +579,10 @@ class AdsosNativeAdView @JvmOverloads constructor(
     fun onDestroy() {
         val d = activeDecision
         val c = client
-        if (d != null && c != null && !rendered && !d.passback) {
-            ioExecutor.execute { runCatching { c.releaseOnNoRender(d, "native_view_destroyed") } }
+        if (d != null && c != null && !rendered && !d.passback && !ioExecutor.isShutdown) {
+            runCatching { ioExecutor.execute { runCatching { c.releaseOnNoRender(d, "native_view_destroyed") } } }
         }
+        ioExecutor.shutdown()
         activeDecision = null
     }
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { AdsosClient, COMPLIANCE_I18N_LABELS, PUBLIC_NO_FILL_REASONS, coarsenNoFillReason, sanitizePassbackHtml } from '../src/AdsosClient.ts';
+import { AdsosClient, COMPLIANCE_I18N_LABELS, PUBLIC_NO_FILL_REASONS, coarsenNoFillReason, resolveDualTrackClick, sanitizePassbackHtml } from '../src/AdsosClient.ts';
 import { AdsosBannerView } from '../src/AdsosBannerView.ts';
 import { AdsosRewardedAd } from '../src/AdsosRewardedAd.ts';
 
@@ -911,4 +911,84 @@ test('Cocos Creator & Cocos Adapter Wave 15: platform integrity & app_crypto con
   const inner = JSON.parse(sealedPayloadJson) as Record<string, unknown>;
   assert.equal((inner.mobile_signals as Record<string, unknown>).sensor_count, 8);
   assert.equal(inner.app_id, 'com.demo.cocos');
+});
+
+test('Cocos Creator R3 hardening: all 5 protected routes encrypted + 426 retry, canonical click enums, VAST consent, HTTPS, HTML sanitization, and video error path', async () => {
+  const sealedPaths: string[] = [];
+  let firstBatch = true;
+  const appCrypto = {
+    version: 1,
+    active_kid: 'k_cc_r3',
+    mode: 'strict',
+    keys: [{ kid: 'k_cc_r3', alg: 'P256-HKDF-SHA256-AES256GCM', pub: 'pub' }],
+  };
+  const mockFetch = (async (url: string | URL | Request, _init?: RequestInit) => {
+    const u = String(url);
+    if (u.endsWith('/v1/sdk/config')) {
+      return new Response(JSON.stringify({ ok: true, app_crypto: appCrypto }), { status: 200 });
+    }
+    if (u.endsWith('/v1/events/batch') && firstBatch) {
+      firstBatch = false;
+      return new Response(JSON.stringify({ error: 'encryption_required' }), { status: 426 });
+    }
+    if (u.endsWith('/v1/attestation/challenge')) {
+      return new Response(JSON.stringify({ v: 1, kid: 'k_cc_r3', ct: JSON.stringify({ ok: true, nonce_id: 'n_cc_r3' }) }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/vnd.adsos.enc.v1+json' },
+      });
+    }
+    return new Response(JSON.stringify({ v: 1, kid: 'k_cc_r3', ct: JSON.stringify({ ok: true }) }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/vnd.adsos.enc.v1+json' },
+    });
+  }) as typeof fetch;
+
+  const client = new AdsosClient({
+    endpoint: 'https://ads.example',
+    appId: 'com.demo.cocos',
+    fetchImpl: mockFetch,
+    cryptoEnvelopeHook: {
+      verifyManifest: () => true,
+      sealRequest: async ({ plaintext, config, httpPath }) => {
+        sealedPaths.push(httpPath);
+        return { envelopeJson: JSON.stringify({ v: 1, kid: config.active_kid, ct: plaintext }), session: {} };
+      },
+      openResponse: async ({ envelopeJson }) => JSON.parse(envelopeJson).ct,
+    },
+  });
+
+  const dec = {
+    requestId: 'r_cc_r3',
+    clickId: 'clk_cc_r3',
+    clickRedirectUrl: 'https://ads.example/v1/click?rid=r_cc_r3',
+    resolvedLandingUrl: 'https://adv.example/cc',
+    trackers: {
+      impression: 'https://ads.example/i?rid=r_cc_r3&exp=9&sig=i',
+      viewability: 'https://ads.example/v?rid=r_cc_r3&exp=9&sig=v',
+      click: 'https://ads.example/c?rid=r_cc_r3&exp=9&sig=c',
+    },
+  };
+  await client.trackImpression(dec, true);
+  await client.requestAttestationChallenge({ platform: 'android', publisherId: 'p1', appId: 'com.demo.cocos' });
+  await client.verifyAttestation({ platform: 'android', publisherId: 'p1', appId: 'com.demo.cocos', nonceId: 'n_cc_r3', token: 'tok' });
+  await client.releaseOnNoRender(dec, 'no_render');
+  assert.deepEqual(sealedPaths, ['/v1/events/batch', '/v1/attestation/challenge', '/v1/attestation/verify', '/v1/reservations/release']);
+
+  // Canonical 5 Go clickNavigationMode enums
+  assert.equal(resolveDualTrackClick({ ...dec, clickNavigationMode: 'redirect_only' as any })?.mode, 'redirect');
+  assert.equal(resolveDualTrackClick({ ...dec, clickNavigationMode: 'force_302_redirect' as any })?.mode, 'redirect');
+  assert.equal(resolveDualTrackClick({ ...dec, clickNavigationMode: 'direct_with_beacon' as any })?.mode, 'direct_async');
+  assert.equal(resolveDualTrackClick({ ...dec, clickNavigationMode: 'direct_resolved_url' as any })?.mode, 'direct_async');
+  assert.equal(resolveDualTrackClick({ ...dec, clickNavigationMode: 'dual_track_auto' as any })?.mode, 'redirect');
+
+  // VAST & VMAP consent forwarding
+  const vUrl = client.buildVastUrl('s1', 'z1', 'in_stream', undefined, { region: 'GDPR', tcf: 'TCF_CC', gpp: 'GPP_CC', withdrawn: true, denied: true });
+  assert.match(vUrl, /tcf=TCF_CC/);
+  assert.match(vUrl, /gpp=GPP_CC/);
+  assert.match(vUrl, /consent_withdrawn=1/);
+  assert.match(vUrl, /consent_denied=1/);
+  assert.match(client.buildVmapUrl('s1', 'z1', { region: 'GDPR', tcf: 'TCF_VMAP', gpp: 'GPP_VMAP', withdrawn: true }), /\/v1\/vmap\?.*tcf=TCF_VMAP.*gpp=GPP_VMAP.*consent_withdrawn=1/);
+
+  // HTTPS enforcement
+  assert.throws(() => new AdsosClient({ endpoint: 'http://insecure.example' }), /https:\/\//i);
 });

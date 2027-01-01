@@ -312,6 +312,11 @@ namespace Adsos.Sdk
                 yield return req.SendWebRequest();
                 if (req.result == UnityWebRequest.Result.Success && _mediaImage != null)
                 {
+                    if (_mediaTexture != null)
+                    {
+                        Destroy(_mediaTexture);
+                        _mediaTexture = null;
+                    }
                     _mediaTexture = DownloadHandlerTexture.GetContent(req);
                     if (_mediaTexture != null)
                     {

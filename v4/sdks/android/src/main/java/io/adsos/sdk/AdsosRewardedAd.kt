@@ -648,14 +648,20 @@ class AdsosRewardedAd(
         val wasShowing = isShowing
         isShowing = false
         val d = loadedDecision
-        if (d != null && !impressionTracked && !d.passback) {
-            ioExecutor.execute { runCatching { client.releaseOnNoRender(d, "rewarded_dismissed_unrendered") } }
+        if (d != null && !impressionTracked && !d.passback && !ioExecutor.isShutdown) {
+            runCatching { ioExecutor.execute { runCatching { client.releaseOnNoRender(d, "rewarded_dismissed_unrendered") } } }
         }
         runCatching { dialog?.dismiss() }
         dialog = null
         if (wasShowing) {
             onAdDismissed?.invoke()
         }
+    }
+
+    fun destroy() {
+        dismiss()
+        loadedDecision = null
+        ioExecutor.shutdown()
     }
 
     private fun markImpressionTracked(decision: AdsosClient.Decision) {

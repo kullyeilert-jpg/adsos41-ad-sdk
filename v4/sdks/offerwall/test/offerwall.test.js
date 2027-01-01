@@ -339,3 +339,158 @@ test('Offerwall Wave 15: captures server-signed task_start_token at task start a
     srv.close();
   }
 });
+
+test('Offerwall R3-05: rewardProxyUrl/onRewardCallback host S2S proxy, DOM beginOffer wiring, impression/click/release beacons, and cross-session replay dedup (zero double-credit)', async () => {
+  const { clearClaimedOffers } = require('../index.js');
+  clearClaimedOffers();
+  const seen = [];
+  let proxyHits = 0;
+  const srv = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = raw ? JSON.parse(raw) : {};
+      seen.push({ url: req.url, body });
+      if (req.url === '/v1/ad/request') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          ok: true,
+          decision: {
+            requestId: body.requestId,
+            taskId: 'task_r3_1',
+            campaignId: 'cmp_r3_1',
+            title: 'Proxy Signed Offer',
+            rewardAmount: 250,
+            currency: 'Coins',
+            payoutMicros: 250000,
+            clickId: 'clk_r3_1',
+            clickNavigationMode: 'direct_with_beacon',
+            clickRedirectUrl: 'https://ads.example/v1/click?rid=' + body.requestId,
+            resolvedLandingUrl: 'https://partner.example/r3',
+            trackers: {
+              impression: `https://ads.example/v1/imp?rid=${body.requestId}&exp=1999999999&sig=imp_r3`,
+              viewability: `https://ads.example/v1/view?rid=${body.requestId}&exp=1999999999&sig=view_r3`,
+              click: `https://ads.example/v1/click?rid=${body.requestId}&exp=1999999999&sig=clk_r3`
+            }
+          }
+        }));
+        return;
+      }
+      if (req.url === '/v1/offerwall/task-start') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, task_start_token: 'v4owt_example_dom_start_1' }));
+        return;
+      }
+      if (req.url === '/host-s2s-proxy/reward') {
+        proxyHits++;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        // Second session returns replay: true -> MUST NOT credit balance!
+        if (proxyHits === 2) {
+          res.end(JSON.stringify({ ok: true, replay: true, event_id: 'ev_proxy_1', task_id: body.task_id, user_id: body.user_id }));
+          return;
+        }
+        res.end(JSON.stringify({ ok: true, replay: false, event_id: 'ev_proxy_1', task_id: body.task_id, user_id: body.user_id }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const port = srv.address().port;
+    const client = new AdsosOfferwallClient(`http://127.0.0.1:${port}`, 'br_ow_r3', {
+      rewardProxyUrl: `http://127.0.0.1:${port}/host-s2s-proxy/reward`
+    });
+    const listeners = {};
+    const container = {
+      innerHTML: '',
+      addEventListener(ev, fn) { listeners[ev] = fn; },
+      removeEventListener(ev) { delete listeners[ev]; }
+    };
+    const ctrl = mountOfferwall(container, client, {
+      siteId: 's_r3',
+      zoneId: 'z_r3',
+      publisherId: 'pub_r3',
+      userId: 'usr_r3',
+      balance: 100,
+      currency: 'Coins',
+      autoLoad: false,
+      onOpenOffer: () => {}
+    });
+
+    await ctrl.refresh();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(seen.some((s) => s.url === '/v1/events/batch' && s.body.events[0].event_type === 'impression'), 'impression beacon must be emitted');
+
+    const offerId = ctrl.getState().offers[0].id;
+    // Simulate DOM CTA click -> must invoke beginOffer (calling /v1/offerwall/task-start + emitting click beacon)
+    listeners.click({
+      target: {
+        closest(sel) {
+          if (sel === '[data-adsos-ow-cta]') {
+            return { getAttribute: (name) => (name === 'data-adsos-ow-cta' ? offerId : null) };
+          }
+          return null;
+        }
+      }
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.ok(seen.some((s) => s.url === '/v1/offerwall/task-start'), 'DOM click must invoke beginOffer -> /v1/offerwall/task-start');
+    assert.ok(seen.some((s) => s.url === '/v1/events/batch' && s.body.events[0].event_type === 'click'), 'DOM start must emit click beacon');
+    assert.equal(ctrl.getState().offers[0].taskStartToken, 'v4owt_example_dom_start_1');
+
+    // Complete offer via host S2S proxy (first time -> credits +250 => 350)
+    const first = await ctrl.completeOffer(offerId);
+    assert.equal(first.ok, true);
+    assert.equal(ctrl.getState().balance, 350);
+    assert.ok(seen.some((s) => s.url === '/host-s2s-proxy/reward'));
+    assert.ok(!seen.some((s) => s.url === '/v1/offerwall/callback'), 'must route through host rewardProxyUrl, not direct browser S2S callback');
+
+    // Cross-session replay (after clearClaimedOffers simulates page reload) -> server returns body.replay === true -> MUST NOT double-credit balance!
+    clearClaimedOffers();
+    let reloadClaimedCallbacks = 0;
+    const ctrlReload = mountOfferwall({ innerHTML: '' }, client, {
+      siteId: 's_r3',
+      zoneId: 'z_r3',
+      publisherId: 'pub_r3',
+      userId: 'usr_r3',
+      balance: 350,
+      currency: 'Coins',
+      autoLoad: false,
+      onOfferClaimed: () => { reloadClaimedCallbacks++; },
+      offers: [Object.assign({}, ctrl.getState().offers[0], { status: 'in_progress' })]
+    });
+    const replayRes = await ctrlReload.completeOffer(offerId);
+    assert.equal(replayRes.replay, true);
+    assert.equal(reloadClaimedCallbacks, 0, 'cross-session replay MUST NOT invoke onOfferClaimed');
+    assert.equal(ctrlReload.getState().balance, 350, 'cross-session replay MUST NEVER double-credit balance');
+
+    // Canonical Go clickNavigationMode enum (force_302_redirect navigates to clickRedirectUrl without duplicate async click)
+    const openedRedirect = [];
+    const ctrlRedir = mountOfferwall({ innerHTML: '' }, client, {
+      autoLoad: false,
+      onOpenOffer: (_offer, url) => openedRedirect.push(url),
+      offers: [{
+        id: 'ow_redir_1',
+        taskId: 't_redir_1',
+        title: 'Redirect Offer',
+        rewardAmount: 50,
+        clickId: 'clk_red',
+        clickNavigationMode: 'force_302_redirect',
+        clickRedirectUrl: 'https://ads.example/v1/click?rid=r_red',
+        resolvedLandingUrl: 'https://adv.example/l'
+      }]
+    });
+    ctrlRedir.startOffer('ow_redir_1');
+    assert.equal(openedRedirect[0], 'https://ads.example/v1/click?rid=r_red');
+
+    // HTTPS enforcement
+    assert.throws(() => new AdsosOfferwallClient('http://insecure.example'), /requires https:\/\//);
+    ctrl.destroy();
+  } finally {
+    clearClaimedOffers();
+    srv.close();
+  }
+});

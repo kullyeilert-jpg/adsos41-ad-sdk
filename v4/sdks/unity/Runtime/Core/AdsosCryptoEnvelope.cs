@@ -512,15 +512,45 @@ namespace Adsos.Sdk.Core
             return output;
         }
 
+        public static bool ValidateSpkiPins(IList<string> pins)
+        {
+            if (pins == null || pins.Count == 0) return true;
+            for (int i = 0; i < pins.Count; i++)
+            {
+                var pin = (pins[i] ?? "").Trim();
+                if (string.IsNullOrEmpty(pin)) continue;
+                if (ParseSpkiPinDigest(pin) == null) return false;
+            }
+            return true;
+        }
+
+        public static byte[] ParseSpkiPinDigest(string rawPin)
+        {
+            var trimmed = (rawPin ?? "").Trim();
+            if (string.IsNullOrEmpty(trimmed)) return null;
+            if (trimmed.StartsWith("sha256/", StringComparison.OrdinalIgnoreCase))
+            {
+                trimmed = trimmed.Substring("sha256/".Length).Trim();
+            }
+            if (string.IsNullOrEmpty(trimmed)) return null;
+            try
+            {
+                var normalized = trimmed.Replace('+', '-').Replace('/', '_').TrimEnd('=');
+                var bytes = Base64UrlDecode(normalized);
+                return bytes != null && bytes.Length == 32 ? bytes : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static byte[] AesGcmEncrypt(byte[] key, byte[] iv, byte[] plaintext, byte[] aad)
         {
+#if NET8_0_OR_GREATER
             var ct = new byte[plaintext.Length];
             var tag = new byte[GcmTagBytes];
-#if NET8_0_OR_GREATER
             using (var gcm = new AesGcm(key, GcmTagBytes))
-#else
-            using (var gcm = new AesGcm(key))
-#endif
             {
                 gcm.Encrypt(iv, plaintext, ct, tag, aad);
             }
@@ -528,27 +558,242 @@ namespace Adsos.Sdk.Core
             Buffer.BlockCopy(ct, 0, combined, 0, ct.Length);
             Buffer.BlockCopy(tag, 0, combined, ct.Length, GcmTagBytes);
             return combined;
+#else
+            return AesGcmEncryptManaged(key, iv, plaintext, aad);
+#endif
         }
 
         private static byte[] AesGcmDecrypt(byte[] key, byte[] iv, byte[] ctWithTag, byte[] aad)
         {
-            if (ctWithTag.Length < GcmTagBytes)
+            if (ctWithTag == null || ctWithTag.Length < GcmTagBytes)
                 throw new CryptographicException("Ciphertext shorter than GCM tag");
+#if NET8_0_OR_GREATER
             int ctLen = ctWithTag.Length - GcmTagBytes;
             var ct = new byte[ctLen];
             var tag = new byte[GcmTagBytes];
             Buffer.BlockCopy(ctWithTag, 0, ct, 0, ctLen);
             Buffer.BlockCopy(ctWithTag, ctLen, tag, 0, GcmTagBytes);
             var pt = new byte[ctLen];
-#if NET8_0_OR_GREATER
             using (var gcm = new AesGcm(key, GcmTagBytes))
-#else
-            using (var gcm = new AesGcm(key))
-#endif
             {
                 gcm.Decrypt(iv, ct, tag, pt, aad);
             }
             return pt;
+#else
+            return AesGcmDecryptManaged(key, iv, ctWithTag, aad);
+#endif
+        }
+
+        /// <summary>
+        /// Pure-managed NIST SP 800-38D AES-256-GCM (96-bit IV, 128-bit tag) using
+        /// System.Security.Cryptography.Aes (100% compatible with .NET Standard 2.1 / Unity Mono / IL2CPP).
+        /// </summary>
+        public static byte[] AesGcmEncryptManaged(byte[] key, byte[] iv, byte[] plaintext, byte[] aad)
+        {
+            if (key == null || (key.Length != 16 && key.Length != 24 && key.Length != 32))
+                throw new ArgumentException("Invalid AES key length", nameof(key));
+            if (iv == null || iv.Length != GcmIvBytes)
+                throw new ArgumentException("AES-GCM requires 12-byte IV", nameof(iv));
+            var pt = plaintext ?? Array.Empty<byte>();
+            var ad = aad ?? Array.Empty<byte>();
+
+            using (var aes = Aes.Create())
+            {
+                aes.KeySize = key.Length * 8;
+                aes.Key = key;
+                aes.Mode = CipherMode.ECB;
+                aes.Padding = PaddingMode.None;
+                using (var enc = aes.CreateEncryptor())
+                {
+                    var h = new byte[16];
+                    AesEncryptSingleBlock(enc, new byte[16], h);
+
+                    var j0 = new byte[16];
+                    Buffer.BlockCopy(iv, 0, j0, 0, 12);
+                    j0[15] = 1;
+
+                    var ct = new byte[pt.Length];
+                    var counter = (byte[])j0.Clone();
+                    Inc32(counter);
+                    GctrTransform(enc, counter, pt, ct);
+
+                    var s = Ghash(h, ad, ct);
+                    var ej0 = new byte[16];
+                    AesEncryptSingleBlock(enc, j0, ej0);
+
+                    var combined = new byte[ct.Length + GcmTagBytes];
+                    Buffer.BlockCopy(ct, 0, combined, 0, ct.Length);
+                    for (int i = 0; i < GcmTagBytes; i++)
+                    {
+                        combined[ct.Length + i] = (byte)(ej0[i] ^ s[i]);
+                    }
+                    return combined;
+                }
+            }
+        }
+
+        public static byte[] AesGcmDecryptManaged(byte[] key, byte[] iv, byte[] ctWithTag, byte[] aad)
+        {
+            if (key == null || (key.Length != 16 && key.Length != 24 && key.Length != 32))
+                throw new ArgumentException("Invalid AES key length", nameof(key));
+            if (iv == null || iv.Length != GcmIvBytes)
+                throw new ArgumentException("AES-GCM requires 12-byte IV", nameof(iv));
+            if (ctWithTag == null || ctWithTag.Length < GcmTagBytes)
+                throw new CryptographicException("Ciphertext shorter than GCM tag");
+            var ad = aad ?? Array.Empty<byte>();
+            int ctLen = ctWithTag.Length - GcmTagBytes;
+            var ct = new byte[ctLen];
+            Buffer.BlockCopy(ctWithTag, 0, ct, 0, ctLen);
+
+            using (var aes = Aes.Create())
+            {
+                aes.KeySize = key.Length * 8;
+                aes.Key = key;
+                aes.Mode = CipherMode.ECB;
+                aes.Padding = PaddingMode.None;
+                using (var enc = aes.CreateEncryptor())
+                {
+                    var h = new byte[16];
+                    AesEncryptSingleBlock(enc, new byte[16], h);
+
+                    var j0 = new byte[16];
+                    Buffer.BlockCopy(iv, 0, j0, 0, 12);
+                    j0[15] = 1;
+
+                    var s = Ghash(h, ad, ct);
+                    var ej0 = new byte[16];
+                    AesEncryptSingleBlock(enc, j0, ej0);
+
+                    int diff = 0;
+                    for (int i = 0; i < GcmTagBytes; i++)
+                    {
+                        diff |= (ej0[i] ^ s[i]) ^ ctWithTag[ctLen + i];
+                    }
+                    if (diff != 0)
+                        throw new CryptographicException("AES-GCM authentication tag mismatch");
+
+                    var pt = new byte[ctLen];
+                    var counter = (byte[])j0.Clone();
+                    Inc32(counter);
+                    GctrTransform(enc, counter, ct, pt);
+                    return pt;
+                }
+            }
+        }
+
+        private static void AesEncryptSingleBlock(ICryptoTransform ecbEncryptor, byte[] input16, byte[] output16)
+        {
+            ecbEncryptor.TransformBlock(input16, 0, 16, output16, 0);
+        }
+
+        private static void Inc32(byte[] counter16)
+        {
+            uint val = ((uint)counter16[12] << 24) | ((uint)counter16[13] << 16) | ((uint)counter16[14] << 8) | counter16[15];
+            unchecked { val++; }
+            counter16[12] = (byte)(val >> 24);
+            counter16[13] = (byte)(val >> 16);
+            counter16[14] = (byte)(val >> 8);
+            counter16[15] = (byte)val;
+        }
+
+        private static void GctrTransform(ICryptoTransform ecbEncryptor, byte[] counter16, byte[] input, byte[] output)
+        {
+            var ks = new byte[16];
+            int offset = 0;
+            while (offset < input.Length)
+            {
+                AesEncryptSingleBlock(ecbEncryptor, counter16, ks);
+                int chunk = Math.Min(16, input.Length - offset);
+                for (int i = 0; i < chunk; i++)
+                {
+                    output[offset + i] = (byte)(input[offset + i] ^ ks[i]);
+                }
+                offset += chunk;
+                Inc32(counter16);
+            }
+        }
+
+        private static byte[] Ghash(byte[] h, byte[] aad, byte[] ct)
+        {
+            ulong hHi = ReadBeU64(h, 0);
+            ulong hLo = ReadBeU64(h, 8);
+            ulong yHi = 0UL;
+            ulong yLo = 0UL;
+
+            GhashUpdateBlocks(ref yHi, ref yLo, hHi, hLo, aad);
+            GhashUpdateBlocks(ref yHi, ref yLo, hHi, hLo, ct);
+
+            ulong aadBits = (ulong)aad.LongLength * 8UL;
+            ulong ctBits = (ulong)ct.LongLength * 8UL;
+            yHi ^= aadBits;
+            yLo ^= ctBits;
+            Gf128Mul(yHi, yLo, hHi, hLo, out yHi, out yLo);
+
+            var outBytes = new byte[16];
+            WriteBeU64(outBytes, 0, yHi);
+            WriteBeU64(outBytes, 8, yLo);
+            return outBytes;
+        }
+
+        private static void GhashUpdateBlocks(ref ulong yHi, ref ulong yLo, ulong hHi, ulong hLo, byte[] data)
+        {
+            if (data == null || data.Length == 0) return;
+            var block = new byte[16];
+            int offset = 0;
+            while (offset < data.Length)
+            {
+                int chunk = Math.Min(16, data.Length - offset);
+                if (chunk < 16) Array.Clear(block, 0, 16);
+                Buffer.BlockCopy(data, offset, block, 0, chunk);
+                yHi ^= ReadBeU64(block, 0);
+                yLo ^= ReadBeU64(block, 8);
+                Gf128Mul(yHi, yLo, hHi, hLo, out yHi, out yLo);
+                offset += chunk;
+            }
+        }
+
+        // NIST SP 800-38D Algorithm 1 constant-time GF(2^128) multiplication.
+        private static void Gf128Mul(ulong xHi, ulong xLo, ulong yHi, ulong yLo, out ulong zHi, out ulong zLo)
+        {
+            zHi = 0UL;
+            zLo = 0UL;
+            ulong vHi = yHi;
+            ulong vLo = yLo;
+            for (int i = 0; i < 128; i++)
+            {
+                ulong bit = i < 64 ? ((xHi >> (63 - i)) & 1UL) : ((xLo >> (127 - i)) & 1UL);
+                ulong mask = 0UL - bit;
+                zHi ^= vHi & mask;
+                zLo ^= vLo & mask;
+                ulong lsb = vLo & 1UL;
+                vLo = (vLo >> 1) | (vHi << 63);
+                vHi >>= 1;
+                vHi ^= (0UL - lsb) & 0xE100000000000000UL;
+            }
+        }
+
+        private static ulong ReadBeU64(byte[] buf, int off)
+        {
+            return ((ulong)buf[off] << 56) |
+                   ((ulong)buf[off + 1] << 48) |
+                   ((ulong)buf[off + 2] << 40) |
+                   ((ulong)buf[off + 3] << 32) |
+                   ((ulong)buf[off + 4] << 24) |
+                   ((ulong)buf[off + 5] << 16) |
+                   ((ulong)buf[off + 6] << 8) |
+                   buf[off + 7];
+        }
+
+        private static void WriteBeU64(byte[] buf, int off, ulong val)
+        {
+            buf[off] = (byte)(val >> 56);
+            buf[off + 1] = (byte)(val >> 48);
+            buf[off + 2] = (byte)(val >> 40);
+            buf[off + 3] = (byte)(val >> 32);
+            buf[off + 4] = (byte)(val >> 24);
+            buf[off + 5] = (byte)(val >> 16);
+            buf[off + 6] = (byte)(val >> 8);
+            buf[off + 7] = (byte)val;
         }
 
         // --- Pure RFC 8032 Ed25519 Verification ---

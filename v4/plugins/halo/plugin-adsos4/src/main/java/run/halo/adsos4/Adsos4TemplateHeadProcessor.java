@@ -44,8 +44,8 @@ public class Adsos4TemplateHeadProcessor implements TemplateHeadProcessor {
       String sdkUrl,
       String universalSriSha384,
       String sriSha384) {
-    String cleanOrigin = displayOrigin == null ? "" : displayOrigin.replaceAll("/+$", "");
-    if (cleanOrigin.isEmpty() || zoneId == null || zoneId.isEmpty()) {
+    String cleanOrigin = displayOrigin == null ? "" : displayOrigin.trim().replaceAll("/+$", "");
+    if (cleanOrigin.isEmpty() || !Adsos4HaloProxy.isValidHttpsOrigin(cleanOrigin) || zoneId == null || zoneId.isEmpty()) {
       return "";
     }
     String cleanSdkOrigin = sdkOrigin == null || sdkOrigin.trim().isEmpty() ? cleanOrigin : sdkOrigin.trim().replaceAll("/+$", "");

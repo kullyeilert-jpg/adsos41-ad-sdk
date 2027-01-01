@@ -26,17 +26,47 @@ namespace Adsos.Sdk.Core
         public const string PathAttestationVerify = "/v1/attestation/verify";
         public const string PathSdkConfig = "/v1/sdk/config";
 
-        private static readonly Regex ScriptTagRegex = new Regex("<script\\b[^>]*>[\\s\\S]*?</script>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex InlineHandlerRegex = new Regex("\\s+on[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex UnsafeUriRegex = new Regex("(javascript|vbscript)\\s*:", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ScriptTagRegex = new Regex("<script\\b[^>]*>[\\s\\S]*?</script\\s*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex StrayScriptTagRegex = new Regex("</?script\\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex InlineHandlerRegex = new Regex("(?:[\\s/]+)on[a-z0-9_-]*\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex QuoteAdjacentHandlerRegex = new Regex("([\"'])on[a-z0-9_-]*\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex UnsafeUriRegex = new Regex("(?:javascript|vbscript|data)\\s*:", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static string SanitizePassbackHtml(string rawHtml)
         {
             if (string.IsNullOrEmpty(rawHtml)) return "";
-            var s = ScriptTagRegex.Replace(rawHtml, "");
-            s = InlineHandlerRegex.Replace(s, "");
-            s = UnsafeUriRegex.Replace(s, "about:blank#");
+            var s = rawHtml;
+            for (int pass = 0; pass < 8; pass++)
+            {
+                var next = ScriptTagRegex.Replace(s, "");
+                next = StrayScriptTagRegex.Replace(next, "");
+                next = InlineHandlerRegex.Replace(next, "");
+                next = QuoteAdjacentHandlerRegex.Replace(next, "$1");
+                next = UnsafeUriRegex.Replace(next, "about:blank#");
+                if (next == s) break;
+                s = next;
+            }
             return s;
+        }
+
+        public static bool IsLoopbackHost(string host)
+        {
+            var h = (host ?? "").Trim().ToLowerInvariant();
+            if (h.StartsWith("[") && h.EndsWith("]") && h.Length > 2)
+                h = h.Substring(1, h.Length - 2);
+            return h == "localhost" || h == "127.0.0.1" || h == "::1";
+        }
+
+        public static bool IsSecurePlatformUrl(string rawUrl)
+        {
+            if (string.IsNullOrWhiteSpace(rawUrl)) return false;
+            if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out var uri)) return false;
+            if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
+            if (string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+                return !string.IsNullOrEmpty(uri.Host);
+            if (string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase))
+                return IsLoopbackHost(uri.Host);
+            return false;
         }
 
         public static string BuildConsentJson(ConsentData c)
@@ -339,9 +369,12 @@ namespace Adsos.Sdk.Core
             var ln = !string.IsNullOrWhiteSpace(resolvedLandingUrl) ? resolvedLandingUrl.Trim() : (landingUrl ?? "").Trim();
             var redir = (clickRedirectUrl ?? "").Trim();
             var isHttpLanding = ln.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || ln.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
-            if (mode == "redirect" || (string.IsNullOrEmpty(mode) && string.IsNullOrEmpty(dl) && !string.IsNullOrEmpty(redir) && isHttpLanding))
+            var forceRedirect = mode == "redirect_only" || mode == "force_302_redirect" || mode == "redirect";
+            var forceDirect = mode == "direct_with_beacon" || mode == "direct_resolved_url" || mode == "direct_async";
+            var autoMode = string.IsNullOrEmpty(mode) || mode == "dual_track_auto";
+            if (forceRedirect || (!forceDirect && autoMode && string.IsNullOrEmpty(dl) && !string.IsNullOrEmpty(redir) && isHttpLanding))
             {
-                if (redir.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || redir.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                if (IsSecurePlatformUrl(redir))
                 {
                     return new DualTrackClickResolution
                     {
@@ -445,7 +478,24 @@ namespace Adsos.Sdk.Core
             return sb.ToString();
         }
 
-        public static string BuildVastUrl(string endpoint, string siteId, string zoneId, string placement = "rewarded", string brandId = "")
+        private static string AppendConsentParams(string url, ConsentData consent)
+        {
+            if (consent == null) return url;
+            var sb = new StringBuilder(url);
+            if (!string.IsNullOrWhiteSpace(consent.region))
+                sb.Append("&consent_region=").Append(Uri.EscapeDataString(consent.region.Trim()));
+            if (!string.IsNullOrWhiteSpace(consent.tcf))
+                sb.Append("&tcf=").Append(Uri.EscapeDataString(consent.tcf.Trim()));
+            if (!string.IsNullOrWhiteSpace(consent.gpp))
+                sb.Append("&gpp=").Append(Uri.EscapeDataString(consent.gpp.Trim()));
+            if (consent.withdrawn)
+                sb.Append("&consent_withdrawn=1");
+            if (consent.denied)
+                sb.Append("&consent_denied=1");
+            return sb.ToString();
+        }
+
+        public static string BuildVastUrl(string endpoint, string siteId, string zoneId, string placement = "rewarded", string brandId = "", ConsentData consent = null)
         {
             var url = endpoint.TrimEnd('/') + PathVast +
                    "?site=" + Uri.EscapeDataString(siteId ?? "") +
@@ -453,14 +503,17 @@ namespace Adsos.Sdk.Core
                    "&placement=" + Uri.EscapeDataString(placement ?? "rewarded");
             if (!string.IsNullOrWhiteSpace(brandId))
                 url += "&brand_id=" + Uri.EscapeDataString(brandId.Trim());
-            return url;
+            return AppendConsentParams(url, consent);
         }
 
-        public static string BuildVmapUrl(string endpoint, string siteId, string zoneId)
+        public static string BuildVmapUrl(string endpoint, string siteId, string zoneId, string brandId = "", ConsentData consent = null)
         {
-            return endpoint.TrimEnd('/') + PathVmap +
+            var url = endpoint.TrimEnd('/') + PathVmap +
                    "?site=" + Uri.EscapeDataString(siteId ?? "") +
                    "&zone=" + Uri.EscapeDataString(zoneId ?? "");
+            if (!string.IsNullOrWhiteSpace(brandId))
+                url += "&brand_id=" + Uri.EscapeDataString(brandId.Trim());
+            return AppendConsentParams(url, consent);
         }
 
         public static int ComputeRectVisibilityBps(float minX, float minY, float maxX, float maxY, float screenWidth, float screenHeight)

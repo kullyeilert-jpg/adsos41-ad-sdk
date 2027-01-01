@@ -28,6 +28,22 @@ const recordCreativeClickHide = typeof sdk.recordCreativeClickHide === 'function
 const isCreativeHidden = typeof sdk.isCreativeHidden === 'function' ? sdk.isCreativeHidden : () => false;
 const buildStyleVarString = typeof sdk.buildStyleVarString === 'function' ? sdk.buildStyleVarString : () => '';
 const resolvePresentation = typeof sdk.resolvePresentation === 'function' ? sdk.resolvePresentation : () => 'banner';
+const sanitizePassbackHtml = typeof sdk.sanitizePassbackHtml === 'function'
+  ? sdk.sanitizePassbackHtml
+  : (html) => {
+      let out = String(html || '');
+      for (let i = 0; i < 8; i++) {
+        const next = out
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
+          .replace(/<\/?script\b[^>]*>/gi, '')
+          .replace(/(?:[\s/]+)on[a-z0-9_-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+          .replace(/(["'])on[a-z0-9_-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '$1')
+          .replace(/(?:javascript|vbscript|data)\s*:/gi, 'about:blank#');
+        if (next === out) break;
+        out = next;
+      }
+      return out;
+    };
 
 function normalizeDpaProducts(dec) {
   const raw = (dec && (dec.products || dec.items)) || [];
@@ -217,9 +233,10 @@ Component({
       const canCloseModal = oneClickClose || defaultCountdown <= 0;
       const promoCode = String(dec.promoCode || dec.promo_code || '').trim().slice(0, 40);
       const videoMuted = zc.videoStartMuted != null ? Boolean(zc.videoStartMuted) : true;
+      const safeDec = dec.html ? Object.assign({}, dec, { html: sanitizePassbackHtml(dec.html) }) : dec;
 
       this.setData({
-        decision: dec,
+        decision: safeDec,
         presentationMode: mode,
         imageMode: imageMode,
         mediaWrapStyle: mediaWrapStyle,
@@ -339,12 +356,21 @@ Component({
           });
         }
       };
+      const isZh = String(this.props.locale || 'zh-CN').indexOf('zh') === 0;
       if (!cfg.endpoint) {
         this._verifying = false;
-        finishGrant();
+        this.setData({
+          countdownRemaining: 0,
+          canCloseModal: true,
+          rewardState: 'rejected',
+          rewardUnlocked: false,
+          rewardCapsuleText: isZh ? '奖励未发放' : 'Reward unavailable'
+        });
+        if (typeof this.props.onRewardRejected === 'function') {
+          this.props.onRewardRejected({ decision: dec, reason: 'missing_endpoint' });
+        }
         return;
       }
-      const isZh = String(this.props.locale || 'zh-CN').indexOf('zh') === 0;
       this.setData({
         countdownRemaining: 0,
         rewardState: 'verifying',
@@ -389,6 +415,8 @@ Component({
       this._assetLoaded = false;
       this._renderedAtMs = 0;
       this._anchored = false;
+      this._anchorInFlight = false;
+      this._anchorCompleted = false;
       this._continuousStartMs = 0;
       this.setData({
         visible: true,
@@ -467,8 +495,12 @@ Component({
     },
     startIntersectionObserver() {
       this.cleanupViewabilityObservers();
-      if (typeof my !== 'undefined' && typeof my.createIntersectionObserver === 'function') {
-        const io = my.createIntersectionObserver({ thresholds: [0, 0.5, 1] });
+      const io = typeof this.createIntersectionObserver === 'function'
+        ? this.createIntersectionObserver({ thresholds: [0, 0.5, 1] })
+        : (typeof my !== 'undefined' && typeof my.createIntersectionObserver === 'function'
+            ? my.createIntersectionObserver(this, { thresholds: [0, 0.5, 1] })
+            : null);
+      if (io) {
         io.relativeToViewport().observe('.adsos-mp-ad', (res) => {
           const ratioBps = Math.max(0, Math.min(10000, Math.round((res.intersectionRatio || 0) * 10000)));
           this.setData({ visibleRatioBps: ratioBps });
@@ -482,6 +514,10 @@ Component({
     },
     evaluateViewability(ratioBps) {
       if (!this.data.decision || this.data.renderFailed || this.data.passbackHtml) return;
+      if (this._foreground === false) {
+        this._continuousStartMs = 0;
+        return;
+      }
       if (!this.data.rendered) {
         if (this._assetLoaded && ratioBps > 0) {
           this.emitGatedImpression();
@@ -498,12 +534,20 @@ Component({
       const now = Date.now();
       if (!this._anchored) {
         this._anchored = true;
+        this._anchorInFlight = true;
+        this._anchorCompleted = false;
         this._continuousStartMs = now;
-        void trackEvent(this.buildCfg(), this.data.decision, 'viewability', {
+        Promise.resolve(trackEvent(this.buildCfg(), this.data.decision, 'viewability', {
           visibleRatioBps: ratioBps,
           continuousVisibleMs: 0,
           pageVisible: true
+        })).catch(() => {}).finally(() => {
+          this._anchorInFlight = false;
+          this._anchorCompleted = true;
         });
+        return;
+      }
+      if (this._anchorInFlight || !this._anchorCompleted) {
         return;
       }
       if (!this._continuousStartMs) {
@@ -643,6 +687,8 @@ Component({
       }
     },
     cleanupObservers() {
+      this._anchorInFlight = false;
+      this._anchorCompleted = false;
       this.cleanupViewabilityObservers();
       if (this._countdownTimer) {
         clearInterval(this._countdownTimer);

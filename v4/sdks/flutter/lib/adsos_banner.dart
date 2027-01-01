@@ -78,6 +78,8 @@ class _AdsosBannerState extends State<AdsosBanner> with WidgetsBindingObserver {
   bool _rendered = false;
   bool _renderFailed = false;
   bool _anchored = false;
+  bool _anchorInFlight = false;
+  bool _anchorCompleted = false;
   String _viewAnchorSig = '';
   String _firstViewableAt = '';
   int _continuousVisibleMs = 0;
@@ -125,6 +127,8 @@ class _AdsosBannerState extends State<AdsosBanner> with WidgetsBindingObserver {
     _renderFailed = false;
     _passbackHtml = null;
     _anchored = false;
+    _anchorInFlight = false;
+    _anchorCompleted = false;
     _viewAnchorSig = '';
     _firstViewableAt = '';
     _continuousVisibleMs = 0;
@@ -175,6 +179,8 @@ class _AdsosBannerState extends State<AdsosBanner> with WidgetsBindingObserver {
     _renderFailed = false;
     _passbackHtml = null;
     _anchored = false;
+    _anchorInFlight = false;
+    _anchorCompleted = false;
     _viewAnchorSig = '';
     _firstViewableAt = '';
     _continuousVisibleMs = 0;
@@ -326,6 +332,8 @@ class _AdsosBannerState extends State<AdsosBanner> with WidgetsBindingObserver {
       if (widget.client.isForeground && ratioBps >= 5000) {
         if (!_anchored) {
           _anchored = true;
+          _anchorInFlight = true;
+          _anchorCompleted = false;
           _lastTickAt = now;
           unawaited(widget.client.trackViewabilityWithAnchor(
             decision,
@@ -340,11 +348,15 @@ class _AdsosBannerState extends State<AdsosBanner> with WidgetsBindingObserver {
               _viewAnchorSig = sig;
               _firstViewableAt = (res['firstViewableAt'] as String?) ?? '';
             }
-          }).catchError((Object _) {}));
+          }).catchError((Object _) {}).whenComplete(() {
+            _anchorInFlight = false;
+            _anchorCompleted = true;
+          }));
         } else if (_lastTickAt != null) {
           _continuousVisibleMs += now.difference(_lastTickAt!).inMilliseconds;
           _lastTickAt = now;
-          if (_continuousVisibleMs >= minVisibleMs) {
+          // High-RTT guard (R3-08): wait for Phase-1 first_viewable_at anchor completion before emitting Phase-2.
+          if (_continuousVisibleMs >= minVisibleMs && !_anchorInFlight && _anchorCompleted) {
             final elapsed = _continuousVisibleMs;
             timer.cancel();
             _viewTimer = null;

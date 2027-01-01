@@ -23,8 +23,54 @@ class AdsosClient {
   final int Function() nowMsProvider;
   bool _foreground = true;
   final Set<String> _claimedRewardRequests = <String>{};
+  final List<String> _claimedRewardOrder = <String>[];
   AdsosAppCryptoConfig? _appCryptoConfig;
   int _clockOffsetMs = 0;
+
+  static bool isLoopbackHost(String host) {
+    var h = host.trim().toLowerCase();
+    if (h.startsWith('[') && h.endsWith(']') && h.length > 2) {
+      h = h.substring(1, h.length - 1);
+    }
+    return h == 'localhost' || h == '127.0.0.1' || h == '::1';
+  }
+
+  static bool isSecurePlatformUri(Uri uri) {
+    final scheme = uri.scheme.toLowerCase();
+    if (uri.userInfo.isNotEmpty || uri.host.isEmpty) return false;
+    if (scheme == 'https') return true;
+    if (scheme == 'http') return isLoopbackHost(uri.host);
+    return false;
+  }
+
+  static bool validateSpkiPins(List<String> pins) {
+    for (final rawPin in pins) {
+      final trimmed = rawPin.trim();
+      if (trimmed.isEmpty) continue;
+      final b64 = trimmed.toLowerCase().startsWith('sha256/')
+          ? trimmed.substring('sha256/'.length).trim()
+          : trimmed;
+      if (b64.isEmpty) return false;
+      try {
+        final norm = base64.normalize(b64.replaceAll('-', '+').replaceAll('_', '/'));
+        final bytes = base64Decode(norm);
+        if (bytes.length != 32) return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _recordClaimedRewardRequest(String reqKey) {
+    if (reqKey.isEmpty || _claimedRewardRequests.contains(reqKey)) return;
+    while (_claimedRewardOrder.length >= 512) {
+      final evicted = _claimedRewardOrder.removeAt(0);
+      _claimedRewardRequests.remove(evicted);
+    }
+    _claimedRewardRequests.add(reqKey);
+    _claimedRewardOrder.add(reqKey);
+  }
 
   AdsosClient({
     required this.endpoint,
@@ -35,7 +81,13 @@ class AdsosClient {
     this.pinnedManifestRootPubB64u = '',
     this.securityBridge,
     int Function()? nowMsProvider,
-  }) : nowMsProvider = nowMsProvider ?? (() => DateTime.now().millisecondsSinceEpoch);
+  }) : nowMsProvider = nowMsProvider ?? (() => DateTime.now().millisecondsSinceEpoch) {
+    if (!isSecurePlatformUri(endpoint)) {
+      throw ArgumentError(
+        'AdsOS platform endpoint requires https:// (loopback http:// allowed only for localhost tests): $endpoint',
+      );
+    }
+  }
 
   AdsosAppCryptoConfig? get appCryptoConfig => _appCryptoConfig;
   int get clockOffsetMs => _clockOffsetMs;
@@ -45,12 +97,24 @@ class AdsosClient {
       _appCryptoConfig = null;
       return true;
     }
-    if (verifyManifest && pinnedManifestRootPubB64u.trim().isNotEmpty && securityBridge != null) {
+    if (!validateSpkiPins(config.spkiPinsSha256)) {
+      _appCryptoConfig = null;
+      return false;
+    }
+    // Fail-closed (R3-04 / A5-D5-05): when native securityBridge is unavailable, NEVER silently accept app_crypto config.
+    if (securityBridge == null) {
+      _appCryptoConfig = null;
+      return false;
+    }
+    if (verifyManifest && pinnedManifestRootPubB64u.trim().isNotEmpty) {
       final ok = await securityBridge!.verifyKeyManifest(
         appCryptoConfig: config,
         pinnedRootPubB64u: pinnedManifestRootPubB64u.trim(),
       );
-      if (!ok) return false;
+      if (!ok) {
+        _appCryptoConfig = null;
+        return false;
+      }
     }
     _appCryptoConfig = config;
     return true;
@@ -81,7 +145,14 @@ class AdsosClient {
       final decoded = jsonDecode(text);
       if (decoded is! Map<String, dynamic>) return null;
       final parsedCrypto = AdsosSecurityBridge.parseAppCryptoConfig(decoded);
-      await setAppCryptoConfig(parsedCrypto, verifyManifest: true);
+      if (parsedCrypto != null) {
+        final accepted = await setAppCryptoConfig(parsedCrypto, verifyManifest: true);
+        if (!accepted) {
+          throw StateError('AdsOS app_crypto key manifest verification failed or securityBridge unavailable (fail-closed)');
+        }
+      } else {
+        _appCryptoConfig = null;
+      }
       return decoded;
     } finally {
       client.close();
@@ -110,7 +181,10 @@ class AdsosClient {
     String sessionId = '';
     bool encrypted = false;
 
-    if (activeKey != null && securityBridge != null) {
+    if (activeKey != null) {
+      if (securityBridge == null) {
+        throw StateError('AdsOS app_crypto enabled but native securityBridge is unavailable (fail-closed)');
+      }
       final sealed = await securityBridge!.sealRequestEnvelope(
         plaintext: plaintext,
         serverPubB64u: activeKey.pub,
@@ -124,12 +198,13 @@ class AdsosClient {
         httpMethod: 'POST',
         httpPath: path,
       );
-      if (sealed != null && sealed['envelope'] is Map) {
-        wireBody = jsonEncode(sealed['envelope']);
-        sessionId = (sealed['session_id'] as String?) ?? '';
-        contentType = AdsosSecurityBridge.mediaType;
-        encrypted = true;
+      if (sealed == null || sealed['envelope'] is! Map) {
+        throw StateError('AdsOS app_crypto envelope sealing failed (fail-closed)');
       }
+      wireBody = jsonEncode(sealed['envelope']);
+      sessionId = (sealed['session_id'] as String?) ?? '';
+      contentType = AdsosSecurityBridge.mediaType;
+      encrypted = true;
     }
 
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
@@ -155,6 +230,22 @@ class AdsosClient {
       respText = statusCode == 204 ? '' : await utf8.decoder.bind(resp).join();
     } finally {
       client.close();
+    }
+
+    if (allowRetry && statusCode == 426) {
+      try {
+        final cfg = await fetchSdkConfig(zoneId: zoneId, overrideBrandId: overrideBrandId);
+        if (cfg != null && _appCryptoConfig != null && _appCryptoConfig!.isEnabled) {
+          return _postProtectedJson(
+            path: path,
+            payload: payload,
+            zoneId: zoneId,
+            overrideBrandId: overrideBrandId,
+            appIdOverride: appIdOverride,
+            allowRetry: false,
+          );
+        }
+      } catch (_) {}
     }
 
     if (encrypted && allowRetry && statusCode == 401 && serverTimeHdr.trim().isNotEmpty) {
@@ -426,17 +517,63 @@ class AdsosClient {
     required String zoneId,
     String placement = 'in_stream',
     String consentRegion = 'NONE',
+    String? tcf,
+    String? gpp,
+    bool consentWithdrawn = false,
+    bool consentDenied = false,
+    Map<String, dynamic>? consent,
     String? overrideBrandId,
   }) {
     final effectiveBrand = _resolveEffectiveBrand(overrideBrandId);
+    final region = ((consent?['region'] as String?) ?? consentRegion).trim();
+    final tcfVal = ((consent?['tcf'] as String?) ?? tcf ?? '').trim();
+    final gppVal = ((consent?['gpp'] as String?) ?? gpp ?? '').trim();
+    final withdrawn = consent?['withdrawn'] == true || consentWithdrawn;
+    final denied = consent?['denied'] == true || consentDenied;
     return buildEndpointUri(
       '/v1/vast',
       queryParameters: {
         'site': siteId,
         'zone': zoneId,
         'placement': placement,
-        'consent_region': consentRegion,
+        'consent_region': region.isNotEmpty ? region : 'NONE',
         if (effectiveBrand.isNotEmpty) 'brand_id': effectiveBrand,
+        if (tcfVal.isNotEmpty) 'tcf': tcfVal,
+        if (gppVal.isNotEmpty) 'gpp': gppVal,
+        if (withdrawn) 'consent_withdrawn': '1',
+        if (denied) 'consent_denied': '1',
+      },
+    );
+  }
+
+  Uri buildVmapUri({
+    required String siteId,
+    required String zoneId,
+    String consentRegion = 'NONE',
+    String? tcf,
+    String? gpp,
+    bool consentWithdrawn = false,
+    bool consentDenied = false,
+    Map<String, dynamic>? consent,
+    String? overrideBrandId,
+  }) {
+    final effectiveBrand = _resolveEffectiveBrand(overrideBrandId);
+    final region = ((consent?['region'] as String?) ?? consentRegion).trim();
+    final tcfVal = ((consent?['tcf'] as String?) ?? tcf ?? '').trim();
+    final gppVal = ((consent?['gpp'] as String?) ?? gpp ?? '').trim();
+    final withdrawn = consent?['withdrawn'] == true || consentWithdrawn;
+    final denied = consent?['denied'] == true || consentDenied;
+    return buildEndpointUri(
+      '/v1/vmap',
+      queryParameters: {
+        'site': siteId,
+        'zone': zoneId,
+        'consent_region': region.isNotEmpty ? region : 'NONE',
+        if (effectiveBrand.isNotEmpty) 'brand_id': effectiveBrand,
+        if (tcfVal.isNotEmpty) 'tcf': tcfVal,
+        if (gppVal.isNotEmpty) 'gpp': gppVal,
+        if (withdrawn) 'consent_withdrawn': '1',
+        if (denied) 'consent_denied': '1',
       },
     );
   }
@@ -560,15 +697,9 @@ class AdsosClient {
     }
     final hasVideo = ((decision['videoUrl'] as String?) ?? (decision['video_url'] as String?) ?? '').trim().isNotEmpty;
     final evType = eventType ?? (hasVideo ? 'vast_complete' : 'reward_complete');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final req = await client.postUrl(buildEndpointUri('/v1/events/batch'));
-      req.headers.contentType = ContentType.json;
-      final effectiveBrand = _resolveEffectiveBrand(null);
-      if (effectiveBrand.isNotEmpty) {
-        req.headers.set('X-AdsOS-Brand-ID', effectiveBrand);
-      }
-      req.write(jsonEncode({
+    final res = await _postProtectedJson(
+      path: '/v1/events/batch',
+      payload: <String, dynamic>{
         'events': [
           {
             'request_id': proof['rid'],
@@ -580,51 +711,49 @@ class AdsosClient {
             'page_visible': _foreground,
           },
         ],
-      }));
-      final resp = await req.close();
-      final text = await utf8.decoder.bind(resp).join();
-      final httpOk = resp.statusCode >= 200 && resp.statusCode < 300;
-      bool? explicitClaim;
-      String rewardStatus = '';
-      String rewardId = '';
-      bool bodyExplicitFail = false;
-      bool isBillingReplay = false;
-      try {
-        final decoded = jsonDecode(text);
-        if (decoded is Map<String, dynamic>) {
-          final results = decoded['results'];
-          final Map<dynamic, dynamic> first = (results is List && results.isNotEmpty && results.first is Map)
-              ? (results.first as Map)
-              : decoded;
-          if (first['reward_claimed'] is bool) explicitClaim = first['reward_claimed'] as bool;
-          else if (decoded['reward_claimed'] is bool) explicitClaim = decoded['reward_claimed'] as bool;
-          rewardStatus = ((first['reward_status'] ?? decoded['reward_status']) as String? ?? '').trim().toLowerCase();
-          rewardId = ((first['reward_id'] ?? decoded['reward_id']) as String? ?? '').trim();
-          bodyExplicitFail = first['ok'] == false || decoded['ok'] == false;
-          final reasons = first['reasons'];
-          isBillingReplay = first['replay'] == true ||
-              (reasons is List && reasons.any((r) => r.toString().toLowerCase() == 'duplicate_completion'));
-        }
-      } catch (_) {}
-      final isRewardReplay = rewardStatus == 'replay';
-      final rejected = !httpOk || explicitClaim == false || rewardStatus == 'rejected' || rewardStatus == 'denied' || rewardStatus == 'invalid' || rewardStatus == 'failed' || bodyExplicitFail;
-      final rp = decision['rewardPolicy'] ?? decision['reward_policy'];
-      final strictVerify = rp is Map && ((rp['verifyMode'] ?? rp['verify_mode'])?.toString().toLowerCase() == 'server_strict');
-      final freshRewardClaim = explicitClaim == true || rewardStatus == 'claimed';
-      final claimed = !rejected && !isRewardReplay && (freshRewardClaim || (!isBillingReplay && !strictVerify && explicitClaim == null && httpOk));
-      if (claimed && reqKey.isNotEmpty) {
-        _claimedRewardRequests.add(reqKey);
+      },
+    );
+    final statusCode = res.statusCode;
+    final text = res.bodyText;
+    final httpOk = statusCode >= 200 && statusCode < 300;
+    bool? explicitClaim;
+    String rewardStatus = '';
+    String rewardId = '';
+    bool bodyExplicitFail = false;
+    bool isBillingReplay = false;
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is Map<String, dynamic>) {
+        final results = decoded['results'];
+        final Map<dynamic, dynamic> first = (results is List && results.isNotEmpty && results.first is Map)
+            ? (results.first as Map)
+            : decoded;
+        if (first['reward_claimed'] is bool) explicitClaim = first['reward_claimed'] as bool;
+        else if (decoded['reward_claimed'] is bool) explicitClaim = decoded['reward_claimed'] as bool;
+        rewardStatus = ((first['reward_status'] ?? decoded['reward_status']) as String? ?? '').trim().toLowerCase();
+        rewardId = ((first['reward_id'] ?? decoded['reward_id']) as String? ?? '').trim();
+        bodyExplicitFail = first['ok'] == false || decoded['ok'] == false;
+        final reasons = first['reasons'];
+        isBillingReplay = first['replay'] == true ||
+            (reasons is List && reasons.any((r) => r.toString().toLowerCase() == 'duplicate_completion'));
       }
-      final effectiveStatus = rewardStatus.isNotEmpty ? rewardStatus : ((isRewardReplay || (isBillingReplay && !freshRewardClaim)) ? 'replay' : '');
-      return {
-        'status': resp.statusCode,
-        'rewardClaimed': claimed,
-        'rewardStatus': effectiveStatus,
-        'rewardId': rewardId,
-      };
-    } finally {
-      client.close();
+    } catch (_) {}
+    final isRewardReplay = rewardStatus == 'replay';
+    final rejected = !httpOk || explicitClaim == false || rewardStatus == 'rejected' || rewardStatus == 'denied' || rewardStatus == 'invalid' || rewardStatus == 'failed' || bodyExplicitFail;
+    final rp = decision['rewardPolicy'] ?? decision['reward_policy'];
+    final strictVerify = rp is Map && ((rp['verifyMode'] ?? rp['verify_mode'])?.toString().toLowerCase() == 'server_strict');
+    final freshRewardClaim = explicitClaim == true || rewardStatus == 'claimed';
+    final claimed = !rejected && !isRewardReplay && (freshRewardClaim || (!isBillingReplay && !strictVerify && explicitClaim == null && httpOk));
+    if (claimed && reqKey.isNotEmpty) {
+      _recordClaimedRewardRequest(reqKey);
     }
+    final effectiveStatus = rewardStatus.isNotEmpty ? rewardStatus : ((isRewardReplay || (isBillingReplay && !freshRewardClaim)) ? 'replay' : '');
+    return {
+      'status': statusCode,
+      'rewardClaimed': claimed,
+      'rewardStatus': effectiveStatus,
+      'rewardId': rewardId,
+    };
   }
 
   Future<int> reportAdFeedback({
@@ -719,26 +848,16 @@ class AdsosClient {
     if (decision['passback'] == true) return 204;
     final trackers = decision['trackers'] as Map<String, dynamic>? ?? const {};
     final proof = parseProof((trackers['impression'] ?? '') as String);
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final req = await client.postUrl(buildEndpointUri('/v1/reservations/release'));
-      req.headers.contentType = ContentType.json;
-      final effectiveBrand = _resolveEffectiveBrand(null);
-      if (effectiveBrand.isNotEmpty) {
-        req.headers.set('X-AdsOS-Brand-ID', effectiveBrand);
-      }
-      req.write(jsonEncode({
+    final res = await _postProtectedJson(
+      path: '/v1/reservations/release',
+      payload: <String, dynamic>{
         'request_id': proof['rid'],
         'exp': proof['exp'],
         'sig': proof['sig'],
         'reason': reason,
-      }));
-      final resp = await req.close();
-      await resp.drain<void>();
-      return resp.statusCode;
-    } finally {
-      client.close();
-    }
+      },
+    );
+    return res.statusCode;
   }
 
   Uri _injectClickId(Uri uri, String clickId) {
@@ -755,9 +874,13 @@ class AdsosClient {
     final redirectRaw = ((decision['clickRedirectUrl'] as String?) ?? (decision['click_redirect_url'] as String?) ?? '').trim();
     final isHttpLanding = landing.startsWith('https://') || landing.startsWith('http://');
 
-    if (mode == 'redirect' || (mode.isEmpty && deepLink.isEmpty && redirectRaw.isNotEmpty && isHttpLanding)) {
+    final forceRedirect = mode == 'redirect_only' || mode == 'force_302_redirect' || mode == 'redirect';
+    final forceDirect = mode == 'direct_with_beacon' || mode == 'direct_resolved_url' || mode == 'direct_async';
+    final autoMode = mode.isEmpty || mode == 'dual_track_auto';
+
+    if (forceRedirect || (!forceDirect && autoMode && deepLink.isEmpty && redirectRaw.isNotEmpty && isHttpLanding)) {
       final redirUri = Uri.tryParse(redirectRaw);
-      if (redirUri != null && (redirUri.scheme == 'https' || redirUri.scheme == 'http')) {
+      if (redirUri != null && isSecurePlatformUri(redirUri)) {
         return {
           'mode': 'redirect',
           'url': redirUri,
@@ -799,27 +922,19 @@ class AdsosClient {
     required String appId,
     String keyId = '',
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final req = await client.postUrl(buildEndpointUri('/v1/attestation/challenge'));
-      req.headers.contentType = ContentType.json;
-      final effectiveBrand = _resolveEffectiveBrand(null);
-      if (effectiveBrand.isNotEmpty) {
-        req.headers.set('X-AdsOS-Brand-ID', effectiveBrand);
-      }
-      req.write(jsonEncode({
+    final res = await _postProtectedJson(
+      path: '/v1/attestation/challenge',
+      appIdOverride: appId,
+      payload: <String, dynamic>{
         'platform': platform,
         'publisher_id': publisherId,
         'app_id': appId,
         if (keyId.isNotEmpty) 'key_id': keyId,
-      }));
-      final resp = await req.close();
-      final text = await utf8.decoder.bind(resp).join();
-      final decoded = jsonDecode(text) as Map<String, dynamic>;
-      return (decoded['nonce_id'] as String?) ?? '';
-    } finally {
-      client.close();
-    }
+      },
+    );
+    if (res.bodyText.isEmpty) return '';
+    final decoded = jsonDecode(res.bodyText) as Map<String, dynamic>;
+    return (decoded['nonce_id'] as String?) ?? '';
   }
 
   Future<Map<String, dynamic>> verifyAttestation({
@@ -831,15 +946,10 @@ class AdsosClient {
     int counter = 1,
     String keyId = '',
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final req = await client.postUrl(buildEndpointUri('/v1/attestation/verify'));
-      req.headers.contentType = ContentType.json;
-      final effectiveBrand = _resolveEffectiveBrand(null);
-      if (effectiveBrand.isNotEmpty) {
-        req.headers.set('X-AdsOS-Brand-ID', effectiveBrand);
-      }
-      req.write(jsonEncode({
+    final res = await _postProtectedJson(
+      path: '/v1/attestation/verify',
+      appIdOverride: appId,
+      payload: <String, dynamic>{
         'platform': platform,
         'publisher_id': publisherId,
         'app_id': appId,
@@ -847,20 +957,16 @@ class AdsosClient {
         'token': token,
         'counter': counter,
         if (keyId.isNotEmpty) 'key_id': keyId,
-      }));
-      final resp = await req.close();
-      final text = await utf8.decoder.bind(resp).join();
-      return {
-        'status': resp.statusCode,
-        'body': text.isNotEmpty ? jsonDecode(text) : null,
-        'attestation': {
-          'kind': platform == 'ios' ? 'app_attest' : 'play_integrity',
-          'token': token,
-          'app_id': appId,
-        },
-      };
-    } finally {
-      client.close();
-    }
+      },
+    );
+    return {
+      'status': res.statusCode,
+      'body': res.bodyText.isNotEmpty ? jsonDecode(res.bodyText) : null,
+      'attestation': {
+        'kind': platform == 'ios' ? 'app_attest' : 'play_integrity',
+        'token': token,
+        'app_id': appId,
+      },
+    };
   }
 }

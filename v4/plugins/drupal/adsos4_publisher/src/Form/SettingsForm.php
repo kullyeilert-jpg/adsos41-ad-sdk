@@ -76,10 +76,22 @@ class SettingsForm extends ConfigFormBase {
     return parent::buildForm($form, $form_state);
   }
 
+  public function validateForm(array &$form, FormStateInterface $form_state): void {
+    foreach (['display_origin', 'publisher_api_origin'] as $field) {
+      $val = rtrim(trim((string) $form_state->getValue($field)), '/');
+      if ($val !== '' && !\adsos4_publisher_is_valid_https_origin($val)) {
+        $form_state->setErrorByName($field, $this->t('Origin URL must use the https:// scheme.'));
+      }
+    }
+    parent::validateForm($form, $form_state);
+  }
+
   public function submitForm(array &$form, FormStateInterface $form_state): void {
+    $displayOrigin = rtrim(trim((string) $form_state->getValue('display_origin')), '/');
+    $pubApiOrigin = rtrim(trim((string) $form_state->getValue('publisher_api_origin')), '/');
     $this->config('adsos4_publisher.settings')
-      ->set('display_origin', rtrim((string) $form_state->getValue('display_origin'), '/'))
-      ->set('publisher_api_origin', rtrim((string) $form_state->getValue('publisher_api_origin'), '/'))
+      ->set('display_origin', \adsos4_publisher_is_valid_https_origin($displayOrigin) ? $displayOrigin : '')
+      ->set('publisher_api_origin', \adsos4_publisher_is_valid_https_origin($pubApiOrigin) ? $pubApiOrigin : '')
       ->set('brand_id', trim((string) $form_state->getValue('brand_id')))
       ->set('proxy_secret', trim((string) $form_state->getValue('proxy_secret')))
       ->set('site_id', trim((string) $form_state->getValue('site_id')))

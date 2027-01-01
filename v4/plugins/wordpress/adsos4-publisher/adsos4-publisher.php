@@ -72,6 +72,22 @@ function adsos4_hydrate_from_bundled_config( array $merged ): array {
 	return $merged;
 }
 
+function adsos4_is_valid_https_origin( string $origin ): bool {
+	$trimmed = untrailingslashit( trim( $origin ) );
+	if ( '' === $trimmed ) {
+		return false;
+	}
+	$parts = parse_url( $trimmed );
+	return is_array( $parts )
+		&& 'https' === strtolower( (string) ( $parts['scheme'] ?? '' ) )
+		&& ! empty( $parts['host'] );
+}
+
+function adsos4_sanitize_https_origin( string $origin ): string {
+	$clean = untrailingslashit( esc_url_raw( trim( $origin ) ) );
+	return adsos4_is_valid_https_origin( $clean ) ? $clean : '';
+}
+
 function adsos4_normalize_commission_basis( string $basis ): string {
 	$norm = strtolower( trim( $basis ) );
 	return 'order_total_gross' === $norm ? 'order_total_gross' : 'net_merchandise_ex_tax_shipping';
@@ -113,6 +129,11 @@ function adsos4_get_settings(): array {
 	}
 	$merged                            = array_merge( $defaults, $saved );
 	$merged                            = adsos4_hydrate_from_bundled_config( $merged );
+	foreach ( array( 'display_origin', 'sdk_origin', 'cdn_origin', 'events_origin', 'publisher_api_origin' ) as $origin_key ) {
+		if ( '' !== trim( (string) ( $merged[ $origin_key ] ?? '' ) ) ) {
+			$merged[ $origin_key ] = adsos4_sanitize_https_origin( (string) $merged[ $origin_key ] );
+		}
+	}
 	$merged['commission_amount_basis'] = adsos4_normalize_commission_basis( (string) ( $merged['commission_amount_basis'] ?? '' ) );
 	return $merged;
 }
@@ -377,8 +398,8 @@ function adsos4_sanitize_settings( $input ): array {
 	$raw = is_array( $input ) ? $input : array();
 	$pos = is_array( $raw['zone_positions'] ?? null ) ? $raw['zone_positions'] : array();
 	return array(
-		'display_origin'          => esc_url_raw( trim( (string) ( $raw['display_origin'] ?? '' ) ) ),
-		'publisher_api_origin'    => esc_url_raw( trim( (string) ( $raw['publisher_api_origin'] ?? '' ) ) ),
+		'display_origin'          => adsos4_sanitize_https_origin( (string) ( $raw['display_origin'] ?? '' ) ),
+		'publisher_api_origin'    => adsos4_sanitize_https_origin( (string) ( $raw['publisher_api_origin'] ?? '' ) ),
 		'brand_id'                => sanitize_text_field( (string) ( $raw['brand_id'] ?? '' ) ),
 		'site_id'                 => sanitize_text_field( (string) ( $raw['site_id'] ?? '' ) ),
 		'default_zone_id'         => sanitize_text_field( (string) ( $raw['default_zone_id'] ?? '' ) ),
@@ -615,6 +636,13 @@ function adsos4_execute_strict_proxy( string $method, string $path, string $raw_
 			'body'         => wp_json_encode( array( 'ok' => false, 'error' => 'proxy_unconfigured' ) ),
 		);
 	}
+	if ( ! adsos4_is_valid_https_origin( $origin ) ) {
+		return array(
+			'status'       => 403,
+			'content_type' => 'application/json',
+			'body'         => wp_json_encode( array( 'ok' => false, 'error' => 'insecure_display_origin' ) ),
+		);
+	}
 	$headers = adsos4_build_signed_proxy_headers( $settings, $spec['method'], $spec['request_uri'] );
 	$args    = array(
 		'method'      => $spec['method'],
@@ -635,9 +663,16 @@ function adsos4_execute_strict_proxy( string $method, string $path, string $raw_
 		);
 	}
 	$code   = (int) wp_remote_retrieve_response_code( $resp );
+	if ( $code <= 0 ) {
+		return array(
+			'status'       => 502,
+			'content_type' => 'application/json',
+			'body'         => wp_json_encode( array( 'ok' => false, 'error' => 'upstream_error' ) ),
+		);
+	}
 	$up_ct  = (string) wp_remote_retrieve_header( $resp, 'content-type' );
 	return array(
-		'status'       => $code > 0 ? $code : 200,
+		'status'       => $code,
 		'content_type' => '' !== $up_ct ? $up_ct : $spec['content_type'],
 		'body'         => (string) wp_remote_retrieve_body( $resp ),
 	);
@@ -712,6 +747,19 @@ function adsos4_register_rest_routes(): void {
 }
 add_action( 'rest_api_init', 'adsos4_register_rest_routes' );
 
+function adsos4_is_raw_passthrough_response( string $path, string $content_type ): bool {
+	$path_only = strtolower( (string) strtok( trim( $path ), '?' ) );
+	$ct_low    = strtolower( trim( $content_type ) );
+	if ( false !== strpos( $ct_low, 'javascript' ) ||
+		false !== strpos( $ct_low, 'xml' ) ||
+		false !== strpos( $ct_low, 'html' ) ||
+		false !== strpos( $ct_low, 'text/css' ) ||
+		false !== strpos( $ct_low, 'source-map' ) ) {
+		return true;
+	}
+	return str_ends_with( $path_only, '.css' ) || str_ends_with( $path_only, '.map' ) || str_ends_with( $path_only, '.js' ) || str_ends_with( $path_only, '.mjs' );
+}
+
 function adsos4_rest_proxy_handler( WP_REST_Request $request ) {
 	$path  = '/' . ltrim( (string) $request->get_param( 'path' ), '/' );
 	$query = isset( $_SERVER['QUERY_STRING'] ) ? (string) wp_unslash( $_SERVER['QUERY_STRING'] ) : '';
@@ -723,10 +771,17 @@ function adsos4_rest_proxy_handler( WP_REST_Request $request ) {
 		status_header( 204 );
 		exit;
 	}
-	if ( false !== strpos( $out['content_type'], 'javascript' ) || false !== strpos( $out['content_type'], 'xml' ) || false !== strpos( $out['content_type'], 'html' ) ) {
+	if ( adsos4_is_raw_passthrough_response( $path, (string) $out['content_type'] ) ) {
+		$path_only = strtolower( (string) strtok( $path, '?' ) );
+		$ct        = (string) $out['content_type'];
+		if ( str_ends_with( $path_only, '.css' ) && false === strpos( strtolower( $ct ), 'text/css' ) ) {
+			$ct = 'text/css; charset=utf-8';
+		} elseif ( str_ends_with( $path_only, '.map' ) && '' === trim( $ct ) ) {
+			$ct = 'application/json; charset=utf-8';
+		}
 		status_header( $out['status'] );
-		header( 'Content-Type: ' . $out['content_type'] );
-		if ( false !== strpos( $out['content_type'], 'javascript' ) && 200 === $out['status'] ) {
+		header( 'Content-Type: ' . $ct );
+		if ( 200 === $out['status'] && ( false !== strpos( strtolower( $ct ), 'javascript' ) || false !== strpos( strtolower( $ct ), 'text/css' ) || str_ends_with( $path_only, '.css' ) || str_ends_with( $path_only, '.map' ) ) ) {
 			header( 'Cache-Control: public, max-age=300' );
 		}
 		echo $out['body']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -787,10 +842,51 @@ function adsos4_i18n_packs(): array {
 }
 
 /**
- * Capture attribution parameters (cid / adsos_cid / promo_code) into first-party cookies.
+ * Check whether CMP tracking consent is explicitly granted before writing 30-day attribution cookies.
+ */
+function adsos4_has_cmp_tracking_consent(): bool {
+	$settings = adsos4_get_settings();
+	$cmp_mode = strtolower( trim( (string) ( $settings['cmp_mode'] ?? 'auto' ) ) );
+	$granted  = false;
+	if ( empty( $settings['cmp_enabled'] ) || 'off' === $cmp_mode ) {
+		$granted = true;
+	} else {
+		foreach ( array( 'adsos4_cmp_consent', 'adsos_cmp_consent' ) as $ckey ) {
+			if ( isset( $_COOKIE[ $ckey ] ) ) {
+				$cval = strtolower( trim( (string) wp_unslash( $_COOKIE[ $ckey ] ) ) );
+				if ( in_array( $cval, array( 'granted', '1', 'true', 'personalized' ), true ) ) {
+					$granted = true;
+					break;
+				}
+			}
+		}
+		if ( ! $granted && isset( $_COOKIE['adsos4_cmp_v1'] ) ) {
+			$parsed = json_decode( (string) wp_unslash( $_COOKIE['adsos4_cmp_v1'] ), true );
+			if ( is_array( $parsed ) &&
+				empty( $parsed['denied'] ) &&
+				empty( $parsed['withdrawn'] ) &&
+				empty( $parsed['doNotSell'] ) &&
+				empty( $parsed['do_not_sell'] ) &&
+				( ! empty( $parsed['personalized'] ) || ( isset( $parsed['consentModeV2']['ad_storage'] ) && 'granted' === $parsed['consentModeV2']['ad_storage'] ) ) ) {
+				$granted = true;
+			}
+		}
+	}
+	if ( function_exists( 'apply_filters' ) ) {
+		return (bool) apply_filters( 'adsos4_cmp_consent_granted', $granted );
+	}
+	return $granted;
+}
+
+/**
+ * Capture attribution parameters (cid / adsos_cid / promo_code) into first-party cookies
+ * ONLY when CMP tracking consent has been granted.
  */
 function adsos4_capture_attribution_cookies(): void {
 	if ( is_admin() || headers_sent() ) {
+		return;
+	}
+	if ( ! adsos4_has_cmp_tracking_consent() ) {
 		return;
 	}
 	$ttl    = time() + ( 30 * 86400 );

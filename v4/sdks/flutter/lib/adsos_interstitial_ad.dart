@@ -83,8 +83,35 @@ class _AdsosInterstitialAdState extends State<AdsosInterstitialAd> {
   Timer? _timer;
   DateTime? _shownAt;
   bool _dismissed = false;
+  bool _mediaLoaded = false;
+  bool _mediaFailed = false;
+  bool _impressionSent = false;
   bool _feedbackOpen = false;
   bool _feedbackSubmitted = false;
+
+  bool get _hasImageCreative =>
+      ((widget.decision['imageUrl'] as String?) ?? '').trim().isNotEmpty;
+
+  void _emitRenderedImpressionOnce() {
+    if (_impressionSent || _mediaFailed || _dismissed) return;
+    _impressionSent = true;
+    widget.onShown?.call();
+    unawaited(
+      widget.client.trackImpressionWithAnchor(widget.decision, rendered: true).then<void>((_) {}).catchError((Object _) {}),
+    );
+  }
+
+  void _onMediaLoaded() {
+    if (!mounted || _mediaLoaded || _mediaFailed || _dismissed) return;
+    _mediaLoaded = true;
+    _emitRenderedImpressionOnce();
+  }
+
+  void _onMediaError() {
+    if (_mediaFailed || _impressionSent) return;
+    _mediaFailed = true;
+    unawaited(widget.client.releaseOnNoRender(widget.decision, reason: 'asset_load_error').catchError((Object _) => 0));
+  }
 
   @override
   void initState() {
@@ -98,10 +125,9 @@ class _AdsosInterstitialAdState extends State<AdsosInterstitialAd> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      widget.onShown?.call();
-      unawaited(
-        widget.client.trackImpressionWithAnchor(widget.decision, rendered: true).then<void>((_) {}).catchError((Object _) {}),
-      );
+      if (!_hasImageCreative) {
+        _onMediaLoaded();
+      }
     });
 
     if (_remainingCountdown > 0) {
@@ -127,6 +153,9 @@ class _AdsosInterstitialAdState extends State<AdsosInterstitialAd> {
     if (_remainingCountdown > 0 || _dismissed) return;
     _timer?.cancel();
     _timer = null;
+    if (!_impressionSent && !_mediaFailed) {
+      unawaited(widget.client.releaseOnNoRender(widget.decision, reason: 'interstitial_dismissed_unrendered').catchError((Object _) => 0));
+    }
     setState(() => _dismissed = true);
     widget.onDismissed?.call();
   }
@@ -227,19 +256,32 @@ class _AdsosInterstitialAdState extends State<AdsosInterstitialAd> {
                                         fit: BoxFit.contain,
                                         width: double.infinity,
                                         height: 196,
-                                        errorBuilder: (_, __, ___) => Padding(
-                                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                                          child: Text(
-                                            sponsor,
-                                            textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                              color: const Color(0xFFE2E8F0),
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.w700,
-                                              fontFamily: ff,
+                                        frameBuilder: (BuildContext ctx, Widget child, int? frame, bool wasSynchronouslyLoaded) {
+                                          if ((wasSynchronouslyLoaded || frame != null) && !_mediaLoaded) {
+                                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                                              _onMediaLoaded();
+                                            });
+                                          }
+                                          return child;
+                                        },
+                                        errorBuilder: (_, __, ___) {
+                                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                                            _onMediaError();
+                                          });
+                                          return Padding(
+                                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                                            child: Text(
+                                              sponsor,
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: const Color(0xFFE2E8F0),
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.w700,
+                                                fontFamily: ff,
+                                              ),
                                             ),
-                                          ),
-                                        ),
+                                          );
+                                        },
                                       )
                                     : Padding(
                                         padding: const EdgeInsets.symmetric(horizontal: 20),

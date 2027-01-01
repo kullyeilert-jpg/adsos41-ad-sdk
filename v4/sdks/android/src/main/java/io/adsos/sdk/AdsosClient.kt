@@ -36,21 +36,82 @@ class AdsosClient(
     var nowMsProvider: () -> Long = { System.currentTimeMillis() },
 ) {
     private val base = requireSecurePlatformUrl(endpoint).trimEnd('/')
-    private val claimedRewardRequests = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val claimedRewardRequests = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
     @Volatile
     private var appCryptoConfig: AdsosCryptoEnvelope.AppCryptoConfig? = null
     @Volatile
     private var clockOffsetMs: Long = 0L
+
+    private fun recordClaimedRewardRequest(reqKey: String) {
+        synchronized(claimedRewardRequests) {
+            if (claimedRewardRequests.size >= 512 && !claimedRewardRequests.contains(reqKey)) {
+                val it = claimedRewardRequests.iterator()
+                if (it.hasNext()) {
+                    it.next()
+                    it.remove()
+                }
+            }
+            claimedRewardRequests.add(reqKey)
+        }
+    }
+
+    private fun normalizeSpkiPinDigest(pin: String): ByteArray? {
+        val trimmed = pin.trim()
+        if (trimmed.isEmpty()) return null
+        val b64 = if (trimmed.startsWith("sha256/", ignoreCase = true)) {
+            trimmed.substring("sha256/".length).trim()
+        } else {
+            trimmed
+        }
+        if (b64.isEmpty()) return null
+        val normalized = b64.replace('-', '+').replace('_', '/')
+        val decoded = runCatching {
+            AdsosCryptoEnvelope.base64UrlDecode(normalized.replace('+', '-').replace('/', '_').trimEnd('='))
+        }.getOrNull() ?: return null
+        return if (decoded.size == 32) decoded else null
+    }
+
+    private fun validateSpkiPins(pins: List<String>): Boolean {
+        for (pin in pins) {
+            if (normalizeSpkiPinDigest(pin) == null) return false
+        }
+        return true
+    }
+
+    private fun enforceSpkiPinsIfConfigured(conn: HttpURLConnection) {
+        if (conn !is HttpsURLConnection) return
+        val pins = appCryptoConfig?.spkiPinsSha256?.filter { it.isNotBlank() }.orEmpty()
+        if (pins.isEmpty()) return
+        val expected = pins.mapNotNull { normalizeSpkiPinDigest(it) }
+        if (expected.isEmpty()) {
+            throw SSLHandshakeException("AdsOS invalid spki_pins_sha256 configuration")
+        }
+        val certs = runCatching { conn.serverCertificates }.getOrNull()
+            ?: throw SSLHandshakeException("AdsOS missing peer certificates for SPKI pin check")
+        val sha256 = java.security.MessageDigest.getInstance("SHA-256")
+        val matched = certs.any { cert ->
+            val spkiDigest = sha256.digest(cert.publicKey.encoded)
+            expected.any { pinBytes -> java.security.MessageDigest.isEqual(spkiDigest, pinBytes) }
+        }
+        if (!matched) {
+            throw SSLHandshakeException("AdsOS TLS SPKI pin verification failed (fail-closed)")
+        }
+    }
 
     fun setAppCryptoConfig(config: AdsosCryptoEnvelope.AppCryptoConfig?, verifyManifest: Boolean = true): Boolean {
         if (config == null) {
             appCryptoConfig = null
             return true
         }
+        if (!validateSpkiPins(config.spkiPinsSha256)) {
+            appCryptoConfig = null
+            return false
+        }
         val pinned = pinnedManifestRootPubB64u?.trim().orEmpty()
         if (verifyManifest && pinned.isNotEmpty()) {
-            val pubRaw = runCatching { AdsosCryptoEnvelope.base64UrlDecode(pinned) }.getOrNull() ?: return false
-            if (!AdsosCryptoEnvelope.verifyKeyManifest(config, pubRaw)) {
+            val pubRaw = runCatching { AdsosCryptoEnvelope.base64UrlDecode(pinned) }.getOrNull()
+            if (pubRaw == null || !AdsosCryptoEnvelope.verifyKeyManifest(config, pubRaw)) {
+                appCryptoConfig = null
                 return false
             }
         }
@@ -73,24 +134,32 @@ class AdsosClient(
         if (siteId.isNotBlank()) sb.append("&site_id=").append(Uri.encode(siteId))
         if (zoneId.isNotBlank()) sb.append("&zone_id=").append(Uri.encode(zoneId))
         val conn = openSecureConnection(sb.toString())
-        conn.requestMethod = "GET"
-        conn.connectTimeout = 5_000
-        conn.readTimeout = 10_000
-        conn.setRequestProperty("Accept", "application/json")
-        if (effectiveBrand.isNotEmpty()) {
-            conn.setRequestProperty("X-AdsOS-Brand-ID", effectiveBrand)
+        val status: Int
+        val text: String
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 10_000
+            conn.setRequestProperty("Accept", "application/json")
+            if (effectiveBrand.isNotEmpty()) {
+                conn.setRequestProperty("X-AdsOS-Brand-ID", effectiveBrand)
+            }
+            conn.connect()
+            enforceSpkiPinsIfConfigured(conn)
+            status = conn.responseCode
+            text = (if (status in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+        } finally {
+            conn.disconnect()
         }
-        val status = conn.responseCode
-        val text = (if (status in 200..299) conn.inputStream else conn.errorStream)
-            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-        conn.disconnect()
         if (status !in 200..299 || text.isBlank()) return null
         val root = JSONObject(text)
         val cryptoObj = root.optJSONObject("app_crypto")
         if (cryptoObj != null) {
             val parsed = AdsosCryptoEnvelope.AppCryptoConfig.fromJson(cryptoObj)
-            if (parsed != null) {
-                setAppCryptoConfig(parsed, verifyManifest = true)
+            if (parsed == null || !setAppCryptoConfig(parsed, verifyManifest = true)) {
+                appCryptoConfig = null
+                throw SecurityException("AdsOS app_crypto key manifest verification failed (fail-closed)")
             }
         } else {
             appCryptoConfig = null
@@ -158,6 +227,8 @@ class AdsosClient(
             if (effectiveBrand.isNotEmpty()) {
                 conn.setRequestProperty("X-AdsOS-Brand-ID", effectiveBrand)
             }
+            conn.connect()
+            enforceSpkiPinsIfConfigured(conn)
             conn.outputStream.use { it.write(wireBytes) }
             status = conn.responseCode
             respContentType = conn.getHeaderField("Content-Type").orEmpty()
@@ -173,6 +244,13 @@ class AdsosClient(
         }
 
         try {
+            if (allowRetry && status == 426) {
+                sealed?.session?.zeroize()
+                val fetched = runCatching { fetchSdkConfig(zoneId = zoneId, overrideBrandId = overrideBrandId) }.getOrNull()
+                if (fetched != null && appCryptoConfig?.isEnabled() == true) {
+                    return postProtectedJson(path, body, zoneId, overrideBrandId, appIdOverride, allowRetry = false)
+                }
+            }
             if (sealed != null && allowRetry && status == 401) {
                 val errCode = runCatching { JSONObject(respText).optString("error", "") }.getOrDefault("")
                 val serverMs = serverTimeHeader?.trim()?.toLongOrNull()
@@ -1081,7 +1159,7 @@ class AdsosClient(
         val freshRewardClaim = explicitClaim == true || rewardStatus == "claimed"
         val claimed = !rejected && !isRewardReplay && (freshRewardClaim || (!isBillingReplay && !strictVerify && explicitClaim == null && httpOk))
         if (claimed && reqKey.isNotEmpty()) {
-            claimedRewardRequests.add(reqKey)
+            recordClaimedRewardRequest(reqKey)
         }
         val effectiveStatus = rewardStatus.ifEmpty { if (isRewardReplay || (isBillingReplay && !freshRewardClaim)) "replay" else "" }
         return RewardClaimResult(code, claimed, effectiveStatus, rewardId)
@@ -1226,7 +1304,11 @@ class AdsosClient(
         val isHttpLanding = landing.startsWith("https://", ignoreCase = true) ||
             (allowHttpLanding && landing.startsWith("http://", ignoreCase = true))
 
-        if (mode == "redirect" || (mode.isEmpty() && deepLink.isEmpty() && redirectUrl.isNotEmpty() && isHttpLanding)) {
+        val forceRedirect = mode == "redirect_only" || mode == "force_302_redirect" || mode == "redirect"
+        val forceDirect = mode == "direct_with_beacon" || mode == "direct_resolved_url" || mode == "direct_async"
+        val autoMode = mode.isEmpty() || mode == "dual_track_auto"
+
+        if (forceRedirect || (!forceDirect && autoMode && deepLink.isEmpty() && redirectUrl.isNotEmpty() && isHttpLanding)) {
             if (isSecurePlatformUrl(redirectUrl)) {
                 return DualTrackClickResolution(mode = "redirect", url = redirectUrl, shouldPostAsyncClick = false, clickId = cid)
             }
@@ -1259,15 +1341,28 @@ class AdsosClient(
         return fb.takeIf { it.startsWith("https://", ignoreCase = true) || (allowHttpLanding && it.startsWith("http://", ignoreCase = true)) }
     }
 
+    data class AttestationChallenge(
+        val nonceId: String,
+        val challenge: String,
+    )
+
     fun attestAndBuildDeviceAttestation(
         publisherId: String,
         appId: String,
         tokenProvider: (nonceId: String) -> String,
         deviceVerdicts: List<String> = listOf("MEETS_DEVICE_INTEGRITY"),
     ): DeviceAttestation {
-        val nonceId = requestAttestationChallenge(publisherId, appId, "android")
-        val proof = tokenProvider(nonceId)
-        verifyPlayIntegrity(publisherId, appId, nonceId, proof, deviceVerdicts)
+        val ch = requestAttestationChallengeInfo(publisherId, appId, "android")
+        val boundChallenge = ch.challenge.ifBlank { ch.nonceId }
+        val proof = tokenProvider(boundChallenge)
+        verifyPlayIntegrity(
+            publisherId = publisherId,
+            appId = appId,
+            nonceId = ch.nonceId,
+            token = proof,
+            deviceVerdicts = deviceVerdicts,
+            requestHash = boundChallenge,
+        )
         return DeviceAttestation(
             kind = "play_integrity",
             token = proof,
@@ -1284,29 +1379,32 @@ class AdsosClient(
         deviceVerdicts: List<String> = listOf("MEETS_DEVICE_INTEGRITY"),
     ): DeviceAttestation {
         val coord = requireNotNull(coordinator) { "AdsosPlayIntegrity.Coordinator must be configured" }
-        val nonceId = requestAttestationChallenge(publisherId, appId, "android")
+        val ch = requestAttestationChallengeInfo(publisherId, appId, "android")
+        val serverChallenge = ch.challenge.ifBlank { ch.nonceId }
         val tsMs = nowMsProvider() + clockOffsetMs
         val (tokenRes, att) = coord.obtainAttestation(
             brandId = resolveEffectiveBrand(null),
             appId = appId,
             zoneId = zoneId,
-            nonce = nonceId,
+            nonce = serverChallenge,
             tsMs = tsMs,
+            challenge = serverChallenge,
         )
-        val piTok = tokenRes.token
+        val isCertChainFallback = tokenRes.certChainDerB64.isNotEmpty()
         verifyPlayIntegrity(
             publisherId = publisherId,
             appId = appId,
-            nonceId = nonceId,
-            token = piTok,
+            nonceId = ch.nonceId,
+            token = if (isCertChainFallback) "" else tokenRes.token,
             deviceVerdicts = deviceVerdicts,
-            requestHash = tokenRes.requestHash,
+            requestHash = tokenRes.requestHash.ifBlank { serverChallenge },
             attestationKind = tokenRes.kind,
+            certChain = tokenRes.certChainDerB64,
         )
         return att
     }
 
-    fun requestAttestationChallenge(publisherId: String, appId: String, platform: String = "android"): String {
+    fun requestAttestationChallengeInfo(publisherId: String, appId: String, platform: String = "android"): AttestationChallenge {
         val payload = JSONObject().apply {
             put("platform", platform)
             put("publisher_id", publisherId)
@@ -1318,8 +1416,15 @@ class AdsosClient(
             overrideBrandId = null,
             appIdOverride = appId,
         )
-        return runCatching { JSONObject(res.bodyText).optString("nonce_id", "") }.getOrDefault("")
+        val obj = runCatching { JSONObject(res.bodyText) }.getOrNull()
+        return AttestationChallenge(
+            nonceId = obj?.optString("nonce_id", "").orEmpty(),
+            challenge = obj?.optString("challenge", "").orEmpty(),
+        )
     }
+
+    fun requestAttestationChallenge(publisherId: String, appId: String, platform: String = "android"): String =
+        requestAttestationChallengeInfo(publisherId, appId, platform).nonceId
 
     fun verifyPlayIntegrity(
         publisherId: String,
@@ -1329,13 +1434,19 @@ class AdsosClient(
         deviceVerdicts: List<String> = listOf("MEETS_DEVICE_INTEGRITY"),
         requestHash: String = "",
         attestationKind: String = AdsosPlayIntegrity.KIND_PLAY_INTEGRITY,
+        certChain: List<String> = emptyList(),
     ): Int {
+        val useCertChain = certChain.isNotEmpty()
         val payload = JSONObject().apply {
             put("platform", "android")
             put("publisher_id", publisherId)
             put("app_id", appId)
             put("nonce_id", nonceId)
-            put("token", token)
+            // Server enters hardware Key Attestation cert_chain verifier strictly when cert_chain is non-empty AND token is "".
+            put("token", if (useCertChain) "" else token)
+            if (useCertChain) {
+                put("cert_chain", JSONArray(certChain))
+            }
             put("device_verdicts", JSONArray(deviceVerdicts))
             if (requestHash.isNotBlank()) put("request_hash", requestHash)
             if (attestationKind.isNotBlank()) put("attestation_kind", attestationKind)

@@ -141,7 +141,7 @@ test('Douyin Mini-Program Wave 16 3A: dual-track click_id, two-phase view_anchor
 });
 
 
-test('Douyin Mini-Program commercial UI: in-frame corner pill, 4 presentations, L1 style tokens, and rewarded end-card', () => {
+test('Douyin Mini-Program commercial UI: in-frame corner pill, 4 presentations, L1 style tokens, and server-verified rewarded end-card', async () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const ttml = fs.readFileSync(path.resolve(__dirname, '../components/adsos-ad/adsos-ad.ttml'), 'utf8');
@@ -177,25 +177,61 @@ test('Douyin Mini-Program commercial UI: in-frame corner pill, 4 presentations, 
     if (prevComp === undefined) delete globalThis.Component;
     else globalThis.Component = prevComp;
   }
+
+  // 1. Empty endpoint MUST fail-closed (no client-side grant)
+  const rejEvents = [];
+  const noEpInst = {
+    data: Object.assign({}, capturedDef.data, { endpoint: '', zoneId: 'z1', locale: 'zh-CN', countdownSec: 2 }),
+    setData(patch) { Object.assign(this.data, patch); },
+    triggerEvent(name, detail) { rejEvents.push({ name, detail }); },
+  };
+  Object.keys(capturedDef.methods).forEach((k) => { noEpInst[k] = capturedDef.methods[k].bind(noEpInst); });
+  try {
+    noEpInst.applyDecision({
+      requestId: 'r_rew_dy_noep',
+      presentation: 'rewarded',
+      title: '抖音无端点测试',
+      trackers: { impression: 'https://a.test/i?rid=r_rew_dy_noep&exp=9&sig=s', viewability: '', click: '' }
+    });
+    noEpInst.tickCountdown();
+    noEpInst.tickCountdown();
+    assert.equal(noEpInst.data.rewardUnlocked, false);
+    assert.equal(noEpInst.data.rewardState, 'rejected');
+    assert.ok(rejEvents.some((e) => e.name === 'rewardrejected' && e.detail.reason === 'missing_endpoint'));
+  } finally {
+    noEpInst.cleanupObservers();
+  }
+
+  // 2. Server-verified endpoint grants reward cleanly
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, results: [{ ok: true, reward_claimed: true, reward_status: 'claimed', reward_id: 'rw_dy_1' }] }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const events = [];
   const inst = {
-    data: Object.assign({}, capturedDef.data, { endpoint: '', zoneId: 'z1', locale: 'zh-CN', countdownSec: 2 }),
+    data: Object.assign({}, capturedDef.data, { endpoint: `http://127.0.0.1:${srv.address().port}`, zoneId: 'z1', locale: 'zh-CN', countdownSec: 2 }),
     setData(patch) { Object.assign(this.data, patch); },
     triggerEvent(name, detail) { events.push({ name, detail }); },
   };
   Object.keys(capturedDef.methods).forEach((k) => { inst[k] = capturedDef.methods[k].bind(inst); });
-  inst.applyDecision({
-    requestId: 'r_rew_dy',
-    presentation: 'rewarded',
-    title: '抖音激励任务',
-    trackers: { impression: 'https://a.test/i?rid=r_rew_dy&exp=9&sig=s', viewability: '', click: '' }
-  });
-  inst.tickCountdown();
-  inst.tickCountdown();
-  assert.equal(inst.data.rewardUnlocked, true);
-  assert.equal(inst.data.showEndCard, true);
-  assert.ok(events.some((e) => e.name === 'reward' && e.detail.rewardUnlocked === true));
-  inst.cleanupObservers();
+  try {
+    inst.applyDecision({
+      requestId: 'r_rew_dy',
+      presentation: 'rewarded',
+      title: '抖音激励任务',
+      trackers: { impression: 'https://a.test/i?rid=r_rew_dy&exp=9&sig=s', viewability: '', click: '' }
+    });
+    inst.tickCountdown();
+    inst.tickCountdown();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(inst.data.rewardUnlocked, true);
+    assert.equal(inst.data.showEndCard, true);
+    assert.ok(events.some((e) => e.name === 'reward' && e.detail.rewardUnlocked === true));
+  } finally {
+    inst.cleanupObservers();
+    srv.close();
+  }
 });
 
 
@@ -286,4 +322,94 @@ test('Douyin Mini-Program Wave 15: miniapp_session collects runtime telemetry an
   });
   assert.equal(seen[3].body.events[0].type_signals.miniapp_session.is_devtools, true);
   assert.equal(seen[3].body.events[0].type_signals.miniapp_session.runtime_platform, 'devtools');
+});
+
+test('Douyin R3 hardening: background guard, HTML sanitization, high-RTT viewability ordering, canonical click enums, VAST consent, and HTTPS', async () => {
+  let capturedDef = null;
+  const prevComp = globalThis.Component;
+  globalThis.Component = (def) => { capturedDef = def; };
+  try {
+    const compPath = require.resolve('../components/adsos-ad/adsos-ad.js');
+    delete require.cache[compPath];
+    require(compPath);
+  } finally {
+    if (prevComp === undefined) delete globalThis.Component;
+    else globalThis.Component = prevComp;
+  }
+
+  let releaseAnchor = null;
+  const viewabilityCalls = [];
+  const srv = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = raw ? JSON.parse(raw) : {};
+      const ev = body.events && body.events[0];
+      if (ev && ev.event_type === 'viewability') {
+        viewabilityCalls.push(ev);
+        if (ev.continuous_visible_ms === 0) {
+          releaseAnchor = () => {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, results: [{ ok: true, view_anchor_sig: 'sig_dy_rtt', first_viewable_at: '2027-01-01T00:00:00Z' }] }));
+          };
+          return;
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const inst = {
+    data: Object.assign({}, capturedDef.data, { endpoint: `http://127.0.0.1:${srv.address().port}`, zoneId: 'z1' }),
+    setData(patch) { Object.assign(this.data, patch); },
+    triggerEvent() {}
+  };
+  Object.keys(capturedDef.methods).forEach((k) => { inst[k] = capturedDef.methods[k].bind(inst); });
+  try {
+    inst.applyDecision({
+      requestId: 'dy_rtt_1',
+      html: '<script>evil()</script><div onclick="x()">SafeDY</div>',
+      trackers: {
+        impression: 'https://ads.example/i?rid=dy_rtt_1&exp=9&sig=i',
+        viewability: 'https://ads.example/v?rid=dy_rtt_1&exp=9&sig=v',
+        click: ''
+      }
+    });
+    assert.ok(!/<script/i.test(inst.data.decision.html));
+    assert.ok(!/onclick/i.test(inst.data.decision.html));
+
+    // Backgrounded MUST NOT anchor
+    inst._foreground = false;
+    inst.evaluateViewability(9000);
+    assert.equal(Boolean(inst._anchored), false);
+
+    // High-RTT: Phase-2 MUST NOT fire while Phase-1 anchor is still in-flight
+    inst._foreground = true;
+    inst.evaluateViewability(9000);
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(viewabilityCalls.length, 1);
+    inst._continuousStartMs = Date.now() - 1500;
+    inst.evaluateViewability(9000);
+    assert.equal(viewabilityCalls.length, 1, 'Phase-2 must wait for Phase-1 anchor completion');
+
+    // Release Phase-1 anchor -> next tick sends Phase-2 with view_anchor_sig & first_viewable_at
+    releaseAnchor();
+    await new Promise((r) => setTimeout(r, 40));
+    inst.evaluateViewability(9000);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(viewabilityCalls.length, 2);
+    assert.equal(viewabilityCalls[1].view_anchor_sig, 'sig_dy_rtt');
+    assert.equal(viewabilityCalls[1].first_viewable_at, '2027-01-01T00:00:00Z');
+  } finally {
+    inst.cleanupObservers();
+    srv.close();
+  }
+
+  assert.equal(dySdk.resolveDualTrackClick({
+    clickId: 'c1', clickNavigationMode: 'force_302_redirect',
+    clickRedirectUrl: 'https://ads.example/c', resolvedLandingUrl: 'https://adv.example/l'
+  }).mode, 'redirect');
+  assert.match(dySdk.buildVastUrl({ endpoint: 'https://ads.example' }, { siteId: 's1', zoneId: 'z1', consent: { region: 'GDPR', tcf: 'TCF1', gpp: 'GPP1', withdrawn: true } }), /tcf=TCF1.*gpp=GPP1.*consent_withdrawn=1/);
+  await assert.rejects(() => dySdk.requestAd({ endpoint: 'http://remote.example', request: async () => ({ status: 200, body: '{}' }) }, { siteId: 's1', zoneId: 'z1' }), /HTTPS required/);
 });

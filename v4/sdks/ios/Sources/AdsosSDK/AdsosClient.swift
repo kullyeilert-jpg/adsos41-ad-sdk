@@ -1,4 +1,8 @@
 import Foundation
+import CryptoKit
+#if canImport(Security)
+import Security
+#endif
 
 /// AdsOS 4.0 iOS host SDK client.
 /// Targets 4.0 endpoints: /v1/ad/request, /v1/events/batch, /v1/vast, /v1/vast/event,
@@ -8,6 +12,17 @@ import Foundation
 public final class AdsosClient {
     public enum AdsosError: Error, Equatable {
         case insecureEndpoint(String)
+        case manifestVerificationFailed(String)
+    }
+
+    public struct AttestationChallenge: Equatable {
+        public let nonceId: String
+        public let challenge: String
+
+        public init(nonceId: String, challenge: String) {
+            self.nonceId = nonceId
+            self.challenge = challenge
+        }
     }
 
     public struct CmpReceiptResult: Equatable {
@@ -54,6 +69,59 @@ public final class AdsosClient {
         let cfg = ephemeral ? URLSessionConfiguration.ephemeral : URLSessionConfiguration.default
         cfg.tlsMinimumSupportedProtocolVersion = .TLSv13
         return cfg
+    }
+
+    private final class SpkiPinningDelegate: NSObject, URLSessionDelegate {
+        private let pinProvider: () -> [Data]
+
+        init(pinProvider: @escaping () -> [Data]) {
+            self.pinProvider = pinProvider
+            super.init()
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            didReceive challenge: URLAuthenticationChallenge,
+            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        ) {
+            let pins = pinProvider()
+            guard !pins.isEmpty, challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            #if canImport(Security)
+            guard let serverTrust = challenge.protectionSpace.serverTrust else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                return
+            }
+            var cfErr: CFError?
+            guard SecTrustEvaluateWithError(serverTrust, &cfErr) else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                return
+            }
+            let certs = (SecTrustCopyCertificateChain(serverTrust) as? [SecCertificate]) ?? []
+            var matched = false
+            for cert in certs {
+                guard let key = SecCertificateCopyKey(cert),
+                      let keyData = SecKeyCopyExternalRepresentation(key, nil) as Data? else {
+                    continue
+                }
+                let spkiHash = Data(SHA256.hash(data: keyData))
+                let derHash = Data(SHA256.hash(data: SecCertificateCopyData(cert) as Data))
+                if pins.contains(spkiHash) || pins.contains(derHash) {
+                    matched = true
+                    break
+                }
+            }
+            if matched {
+                completionHandler(.useCredential, URLCredential(trust: serverTrust))
+            } else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+            #else
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            #endif
+        }
     }
 
     public static func makeDefaultSecureSession(ephemeral: Bool = false) -> URLSession {
@@ -659,11 +727,14 @@ public final class AdsosClient {
     private let endpoint: URL
     private let brandId: String
     private let session: URLSession
+    private let ownsSession: Bool
     private var isForeground: Bool = true
     private let rewardClaimLock = NSLock()
     private var claimedRewardRequests = Set<String>()
+    private var claimedRewardOrder: [String] = []
     private let cryptoLock = NSLock()
     private var _appCryptoConfig: AdsosCryptoEnvelope.AppCryptoConfig?
+    private var _pinnedSpkiDigests: [Data] = []
     private var _clockOffsetMs: Int64 = 0
 
     public var appId: String
@@ -688,22 +759,92 @@ public final class AdsosClient {
         }
         self.endpoint = endpoint
         self.brandId = brandId.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.session = session ?? Self.makeDefaultSecureSession()
         self.appId = appId.trimmingCharacters(in: .whitespacesAndNewlines)
         self.sdkVersion = sdkVersion
         self.pinnedManifestRootPubB64u = pinnedManifestRootPubB64u
+        if let provided = session {
+            self.session = provided
+            self.ownsSession = false
+        } else {
+            var pinLookup: (() -> [Data])!
+            let delegate = SpkiPinningDelegate { pinLookup() }
+            self.session = URLSession(configuration: Self.makeDefaultSecureConfiguration(ephemeral: false), delegate: delegate, delegateQueue: nil)
+            self.ownsSession = true
+            pinLookup = { [weak self] in
+                guard let self else { return [] }
+                self.cryptoLock.lock()
+                defer { self.cryptoLock.unlock() }
+                return self._pinnedSpkiDigests
+            }
+        }
+    }
+
+    public func invalidate() {
+        if ownsSession {
+            session.finishTasksAndInvalidate()
+        }
+    }
+
+    deinit {
+        if ownsSession {
+            session.finishTasksAndInvalidate()
+        }
+    }
+
+    private static func parseSpkiPinDigest(_ rawPin: String) -> Data? {
+        let trimmed = rawPin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let b64: String
+        if trimmed.lowercased().hasPrefix("sha256/") {
+            b64 = String(trimmed.dropFirst("sha256/".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            b64 = trimmed
+        }
+        guard !b64.isEmpty else { return nil }
+        let b64u = b64.replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        guard let decoded = try? AdsosCryptoEnvelope.base64UrlDecode(b64u), decoded.count == 32 else {
+            return nil
+        }
+        return decoded
     }
 
     @discardableResult
     public func setAppCryptoConfig(_ config: AdsosCryptoEnvelope.AppCryptoConfig?, verifyManifest: Bool = true) -> Bool {
-        if let cfg = config, verifyManifest, let pinned = pinnedManifestRootPubB64u?.trimmingCharacters(in: .whitespacesAndNewlines), !pinned.isEmpty {
+        guard let cfg = config else {
+            cryptoLock.lock()
+            _appCryptoConfig = nil
+            _pinnedSpkiDigests = []
+            cryptoLock.unlock()
+            return true
+        }
+        var parsedPins: [Data] = []
+        if let rawPins = cfg.spki_pins_sha256 {
+            for pin in rawPins where !pin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                guard let digest = Self.parseSpkiPinDigest(pin) else {
+                    cryptoLock.lock()
+                    _appCryptoConfig = nil
+                    _pinnedSpkiDigests = []
+                    cryptoLock.unlock()
+                    return false
+                }
+                parsedPins.append(digest)
+            }
+        }
+        if verifyManifest, let pinned = pinnedManifestRootPubB64u?.trimmingCharacters(in: .whitespacesAndNewlines), !pinned.isEmpty {
             guard let pubRaw = try? AdsosCryptoEnvelope.base64UrlDecode(pinned),
                   AdsosCryptoEnvelope.verifyKeyManifest(cfg, pinnedRootPubRaw: pubRaw) else {
+                cryptoLock.lock()
+                _appCryptoConfig = nil
+                _pinnedSpkiDigests = []
+                cryptoLock.unlock()
                 return false
             }
         }
         cryptoLock.lock()
-        _appCryptoConfig = config
+        _appCryptoConfig = cfg
+        _pinnedSpkiDigests = parsedPins
         cryptoLock.unlock()
         return true
     }
@@ -741,10 +882,14 @@ public final class AdsosClient {
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             return nil
         }
-        if let cryptoDict = root["app_crypto"], JSONSerialization.isValidJSONObject(cryptoDict),
-           let cryptoData = try? JSONSerialization.data(withJSONObject: cryptoDict),
-           let parsedCfg = try? JSONDecoder().decode(AdsosCryptoEnvelope.AppCryptoConfig.self, from: cryptoData) {
-            _ = setAppCryptoConfig(parsedCfg, verifyManifest: true)
+        if let cryptoDict = root["app_crypto"], !(cryptoDict is NSNull) {
+            guard JSONSerialization.isValidJSONObject(cryptoDict),
+                  let cryptoData = try? JSONSerialization.data(withJSONObject: cryptoDict),
+                  let parsedCfg = try? JSONDecoder().decode(AdsosCryptoEnvelope.AppCryptoConfig.self, from: cryptoData),
+                  setAppCryptoConfig(parsedCfg, verifyManifest: true) else {
+                _ = setAppCryptoConfig(nil, verifyManifest: false)
+                throw AdsosError.manifestVerificationFailed("AdsOS app_crypto key manifest verification failed (fail-closed)")
+            }
         } else {
             _ = setAppCryptoConfig(nil, verifyManifest: false)
         }
@@ -802,6 +947,21 @@ public final class AdsosClient {
         let httpResp = response as? HTTPURLResponse
         let status = httpResp?.statusCode ?? 0
         let respCT = (httpResp?.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+
+        if allowRetry, status == 426 {
+            sealed?.session.zeroize()
+            if (try? await fetchSdkConfig(zoneId: zoneId, overrideBrandId: overrideBrandId)) != nil,
+               getAppCryptoConfig()?.isEnabled == true {
+                return try await postProtectedData(
+                    path: path,
+                    plaintextData: plaintextData,
+                    zoneId: zoneId,
+                    overrideBrandId: overrideBrandId,
+                    appIdOverride: appIdOverride,
+                    allowRetry: false
+                )
+            }
+        }
 
         if let activeSealed = sealed, allowRetry, status == 401 {
             let errObj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -973,7 +1133,7 @@ public final class AdsosClient {
         }
     }
 
-    public func vmapURL(siteId: String, zoneId: String) -> URL? {
+    public func vmapURL(siteId: String, zoneId: String, consent: Consent? = nil) -> URL? {
         var comp = URLComponents(url: endpoint.appendingPathComponent("/v1/vmap"), resolvingAgainstBaseURL: false)
         var items = [
             URLQueryItem(name: "site", value: siteId),
@@ -982,6 +1142,13 @@ public final class AdsosClient {
         let effectiveBrand = resolveEffectiveBrand()
         if !effectiveBrand.isEmpty {
             items.append(URLQueryItem(name: "brand_id", value: effectiveBrand))
+        }
+        if let c = consent {
+            if !c.region.isEmpty { items.append(URLQueryItem(name: "consent_region", value: c.region)) }
+            if let tcf = c.tcf, !tcf.isEmpty { items.append(URLQueryItem(name: "tcf", value: tcf)) }
+            if let gpp = c.gpp, !gpp.isEmpty { items.append(URLQueryItem(name: "gpp", value: gpp)) }
+            if c.withdrawn { items.append(URLQueryItem(name: "consent_withdrawn", value: "1")) }
+            if c.denied { items.append(URLQueryItem(name: "consent_denied", value: "1")) }
         }
         comp?.queryItems = items
         return comp?.url
@@ -1035,7 +1202,7 @@ public final class AdsosClient {
         return results
     }
 
-    public func vastURL(siteId: String, zoneId: String, placement: String = "in_stream") -> URL? {
+    public func vastURL(siteId: String, zoneId: String, placement: String = "in_stream", consent: Consent? = nil) -> URL? {
         var comp = URLComponents(url: endpoint.appendingPathComponent("/v1/vast"), resolvingAgainstBaseURL: false)
         var items = [
             URLQueryItem(name: "site", value: siteId),
@@ -1045,6 +1212,13 @@ public final class AdsosClient {
         let effectiveBrand = resolveEffectiveBrand()
         if !effectiveBrand.isEmpty {
             items.append(URLQueryItem(name: "brand_id", value: effectiveBrand))
+        }
+        if let c = consent {
+            if !c.region.isEmpty { items.append(URLQueryItem(name: "consent_region", value: c.region)) }
+            if let tcf = c.tcf, !tcf.isEmpty { items.append(URLQueryItem(name: "tcf", value: tcf)) }
+            if let gpp = c.gpp, !gpp.isEmpty { items.append(URLQueryItem(name: "gpp", value: gpp)) }
+            if c.withdrawn { items.append(URLQueryItem(name: "consent_withdrawn", value: "1")) }
+            if c.denied { items.append(URLQueryItem(name: "consent_denied", value: "1")) }
         }
         comp?.queryItems = items
         return comp?.url
@@ -1190,7 +1364,14 @@ public final class AdsosClient {
         let claimed = !rejected && !isRewardReplay && (freshRewardClaim || (!isBillingReplay && !strictVerify && explicitClaim == nil && httpOk))
         if claimed && !reqKey.isEmpty {
             rewardClaimLock.lock()
-            claimedRewardRequests.insert(reqKey)
+            if !claimedRewardRequests.contains(reqKey) {
+                if claimedRewardOrder.count >= 512 {
+                    let evicted = claimedRewardOrder.removeFirst()
+                    claimedRewardRequests.remove(evicted)
+                }
+                claimedRewardRequests.insert(reqKey)
+                claimedRewardOrder.append(reqKey)
+            }
             rewardClaimLock.unlock()
         }
         let effectiveStatus = !rewardStatus.isEmpty ? rewardStatus : ((isRewardReplay || (isBillingReplay && !freshRewardClaim)) ? "replay" : "")
@@ -1329,7 +1510,11 @@ public final class AdsosClient {
         let isHttpLanding = lowerLanding.hasPrefix("https://") ||
             (allowHttpLanding && lowerLanding.hasPrefix("http://"))
 
-        if mode == "redirect" || (mode.isEmpty && deepLink.isEmpty && !redirectRaw.isEmpty && isHttpLanding) {
+        let forceRedirect = mode == "redirect_only" || mode == "force_302_redirect" || mode == "redirect"
+        let forceDirect = mode == "direct_with_beacon" || mode == "direct_resolved_url" || mode == "direct_async"
+        let autoMode = mode.isEmpty || mode == "dual_track_auto"
+
+        if forceRedirect || (!forceDirect && autoMode && deepLink.isEmpty && !redirectRaw.isEmpty && isHttpLanding) {
             if let redirURL = URL(string: redirectRaw), Self.isSecurePlatformURL(redirURL) {
                 return DualTrackClickResolution(mode: "redirect", url: redirURL, shouldPostAsyncClick: false, clickId: cid)
             }
@@ -1388,9 +1573,10 @@ public final class AdsosClient {
         counter: Int64 = 1,
         tokenProvider: (String) async throws -> String
     ) async throws -> DeviceAttestation {
-        let nonceId = try await requestAttestationChallenge(publisherId: publisherId, appId: appId, keyId: keyId)
-        let token = try await tokenProvider(nonceId)
-        _ = try await verifyAppAttest(publisherId: publisherId, appId: appId, keyId: keyId, nonceId: nonceId, counter: counter, token: token)
+        let ch = try await requestAttestationChallengeInfo(publisherId: publisherId, appId: appId, keyId: keyId)
+        let boundChallenge = ch.challenge.isEmpty ? ch.nonceId : ch.challenge
+        let token = try await tokenProvider(boundChallenge)
+        _ = try await verifyAppAttest(publisherId: publisherId, appId: appId, keyId: keyId, nonceId: ch.nonceId, counter: counter, token: token)
         return DeviceAttestation(kind: "app_attest", token: token, timestamp: Int64(Date().timeIntervalSince1970), appId: appId)
     }
 
@@ -1403,8 +1589,13 @@ public final class AdsosClient {
         guard let mgr = manager ?? appAttestManager else {
             throw AdsosAppAttestError.unsupported
         }
-        let nonceId = try await requestAttestationChallenge(publisherId: publisherId, appId: appId, keyId: existingKeyId ?? "")
-        let reg = try await mgr.register(existingKeyId: existingKeyId, challenge: Data(nonceId.utf8))
+        let ch = try await requestAttestationChallengeInfo(publisherId: publisherId, appId: appId, keyId: existingKeyId ?? "")
+        let boundChallenge = ch.challenge.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ch.nonceId.isEmpty, !boundChallenge.isEmpty else {
+            throw AdsosAppAttestError.emptyChallenge
+        }
+        // Bind App Attest clientDataHash strictly to SHA256(challenge) from server nonce response (Wave 1 R1-A03).
+        let reg = try await mgr.register(existingKeyId: existingKeyId, challenge: Data(boundChallenge.utf8))
         let attB64 = reg.attestationObjectBase64
         let bodyData = try JSONSerialization.data(withJSONObject: [
             "platform": "ios",
@@ -1412,10 +1603,9 @@ public final class AdsosClient {
             "publisher_id": publisherId,
             "app_id": appId,
             "key_id": reg.keyId,
-            "nonce_id": nonceId,
+            "nonce_id": ch.nonceId,
             "attestation_object": attB64,
             "client_data_hash": reg.clientDataHashBase64,
-            "token": attB64,
         ])
         let (_, status) = try await postProtectedData(
             path: "/v1/attestation/verify",
@@ -1425,18 +1615,25 @@ public final class AdsosClient {
         return (status, reg)
     }
 
+    /// Consumes a fresh server challenge nonce and generates an Apple App Attest assertion
+    /// bound to `SHA256(challenge)` (aligned with Wave 1 R1-A03 server check).
     public func assertAppAttest(
         publisherId: String,
         appId: String,
         keyId: String,
-        clientData: Data,
-        nonceId: String = "",
+        nonceId: String,
+        challenge: String,
         manager: AdsosAppAttestManager? = nil
     ) async throws -> (status: Int, payload: AdsosAppAttestManager.AssertionPayload) {
         guard let mgr = manager ?? appAttestManager else {
             throw AdsosAppAttestError.unsupported
         }
-        let assertion = try await mgr.assert(keyId: keyId, clientData: clientData)
+        let trimmedNonceId = nonceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedChallenge = challenge.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedNonceId.isEmpty, !trimmedChallenge.isEmpty else {
+            throw AdsosAppAttestError.emptyChallenge
+        }
+        let assertion = try await mgr.assert(keyId: keyId, clientData: Data(trimmedChallenge.utf8))
         let asrtB64 = assertion.assertionBase64
         let bodyData = try JSONSerialization.data(withJSONObject: [
             "platform": "ios",
@@ -1444,10 +1641,9 @@ public final class AdsosClient {
             "publisher_id": publisherId,
             "app_id": appId,
             "key_id": assertion.keyId,
-            "nonce_id": nonceId,
+            "nonce_id": trimmedNonceId,
             "assertion": asrtB64,
             "client_data_hash": assertion.clientDataHashBase64,
-            "token": asrtB64,
         ])
         let (_, status) = try await postProtectedData(
             path: "/v1/attestation/verify",
@@ -1457,7 +1653,26 @@ public final class AdsosClient {
         return (status, assertion)
     }
 
-    public func requestAttestationChallenge(publisherId: String, appId: String, keyId: String) async throws -> String {
+    /// Convenience overload that automatically requests a fresh `/v1/attestation/challenge`
+    /// and signs `SHA256(challenge)` with the registered App Attest key.
+    public func assertAppAttest(
+        publisherId: String,
+        appId: String,
+        keyId: String,
+        manager: AdsosAppAttestManager? = nil
+    ) async throws -> (status: Int, payload: AdsosAppAttestManager.AssertionPayload) {
+        let ch = try await requestAttestationChallengeInfo(publisherId: publisherId, appId: appId, keyId: keyId)
+        return try await assertAppAttest(
+            publisherId: publisherId,
+            appId: appId,
+            keyId: keyId,
+            nonceId: ch.nonceId,
+            challenge: ch.challenge,
+            manager: manager
+        )
+    }
+
+    public func requestAttestationChallengeInfo(publisherId: String, appId: String, keyId: String) async throws -> AttestationChallenge {
         let bodyData = try JSONSerialization.data(withJSONObject: [
             "platform": "ios",
             "publisher_id": publisherId,
@@ -1470,7 +1685,14 @@ public final class AdsosClient {
             appIdOverride: appId
         )
         let obj = (try JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        return (obj?["nonce_id"] as? String) ?? ""
+        return AttestationChallenge(
+            nonceId: (obj?["nonce_id"] as? String) ?? "",
+            challenge: (obj?["challenge"] as? String) ?? ""
+        )
+    }
+
+    public func requestAttestationChallenge(publisherId: String, appId: String, keyId: String) async throws -> String {
+        return try await requestAttestationChallengeInfo(publisherId: publisherId, appId: appId, keyId: keyId).nonceId
     }
 
     public func verifyAppAttest(publisherId: String, appId: String, keyId: String, nonceId: String, counter: Int64, token: String) async throws -> Int {

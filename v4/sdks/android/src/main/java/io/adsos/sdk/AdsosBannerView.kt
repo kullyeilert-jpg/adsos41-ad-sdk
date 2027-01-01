@@ -1026,25 +1026,32 @@ class AdsosBannerView @JvmOverloads constructor(
             if (visibleNow) {
                 if (!anchored) {
                     anchored = true
+                    anchorInFlight = true
+                    anchorCompleted = false
                     lastTickAtMs = nowMs
                     val sig = viewAnchorSig.ifEmpty { d.viewAnchorToken.orEmpty() }
-                    ioExecutor.execute {
-                        runCatching {
+                    runIo {
+                        try {
                             val res = c.trackViewabilityWithAnchor(d, ratioBps, 0L, true, sig, firstViewableAt)
                             if (res.viewAnchorSig.isNotEmpty()) {
                                 viewAnchorSig = res.viewAnchorSig
                                 firstViewableAt = res.firstViewableAt
                             }
+                        } catch (_: Throwable) {
+                        } finally {
+                            anchorInFlight = false
+                            anchorCompleted = true
                         }
                     }
                 } else {
                     continuousVisibleMs += max(0L, nowMs - lastTickAtMs)
                     lastTickAtMs = nowMs
-                    if (continuousVisibleMs >= minVisibleMs) {
+                    // High-RTT guard (R3-08): wait for Phase-1 first_viewable_at anchor response before emitting Phase-2.
+                    if (continuousVisibleMs >= minVisibleMs && !anchorInFlight && anchorCompleted) {
                         val elapsed = continuousVisibleMs
                         val sig = viewAnchorSig.ifEmpty { d.viewAnchorToken.orEmpty() }
                         val firstAt = firstViewableAt
-                        ioExecutor.execute {
+                        runIo {
                             runCatching { c.trackViewabilityWithAnchor(d, ratioBps, elapsed, true, sig, firstAt) }
                         }
                         return
@@ -1058,11 +1065,22 @@ class AdsosBannerView @JvmOverloads constructor(
         }
     }
 
+    @Volatile
+    private var anchorInFlight: Boolean = false
+    @Volatile
+    private var anchorCompleted: Boolean = false
+
+    private fun runIo(task: () -> Unit) {
+        if (!ioExecutor.isShutdown) {
+            runCatching { ioExecutor.execute(task) }
+        }
+    }
+
     private fun emitGatedImpression(c: AdsosClient, d: AdsosClient.Decision) {
         if (rendered || renderFailed || passbackActive) return
         rendered = true
         renderedAtMs = System.currentTimeMillis()
-        ioExecutor.execute {
+        runIo {
             runCatching {
                 val res = c.trackImpressionWithAnchor(d, rendered = true)
                 if (res.viewAnchorSig.isNotEmpty()) {
@@ -1073,27 +1091,43 @@ class AdsosBannerView @JvmOverloads constructor(
         }
     }
 
-    fun configure(endpoint: String, brandId: String = "", locale: String = "en") {
-        client = AdsosClient(endpoint, brandId = brandId)
+    fun configure(
+        endpoint: String,
+        brandId: String = "",
+        locale: String = "en",
+        appId: String = context.packageName.orEmpty(),
+    ) {
+        val resolvedAppId = appId.ifBlank { context.packageName.orEmpty() }
+        client = AdsosClient(endpoint, brandId = brandId, appId = resolvedAppId)
         this.locale = locale
     }
 
     fun load(input: AdsosClient.AdInput, onNoFill: (() -> Unit)? = null, onError: ((Throwable) -> Unit)? = null) {
         val c = client ?: return
-        activeInput = input
+        if (c.appId.isBlank()) {
+            c.appId = (input.appId?.takeIf { it.isNotBlank() } ?: context.packageName.orEmpty())
+        }
+        val resolvedInput = if (input.appId.isNullOrBlank() && c.appId.isNotBlank()) {
+            input.copy(appId = c.appId)
+        } else {
+            input
+        }
+        activeInput = resolvedInput
         assetLoaded = false
         rendered = false
         renderFailed = false
         passbackActive = false
         anchored = false
+        anchorInFlight = false
+        anchorCompleted = false
         viewAnchorSig = ""
         firstViewableAt = ""
         continuousVisibleMs = 0L
         renderedAtMs = 0L
         mainHandler.removeCallbacks(viewabilityPoller)
 
-        ioExecutor.execute {
-            runCatching { c.requestAd(input) }.onSuccess { res ->
+        runIo {
+            runCatching { c.requestAd(resolvedInput) }.onSuccess { res ->
                 mainHandler.post {
                     when (res) {
                         is AdsosClient.AdResult.NoFill -> {
@@ -1278,8 +1312,17 @@ class AdsosBannerView @JvmOverloads constructor(
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val targetUrl = request?.url?.toString().orEmpty()
                     if (resolvedBundleUrl != null && targetUrl.isNotEmpty()) {
-                        val bundlePrefix = resolvedBundleUrl.substringBefore("?").substringBefore("#").substringBeforeLast("/")
-                        if (bundlePrefix.isNotEmpty() && targetUrl.startsWith(bundlePrefix)) {
+                        val cleanBundle = resolvedBundleUrl.substringBefore("?").substringBefore("#")
+                        val bundleDir = cleanBundle.substringBeforeLast("/")
+                        val bundlePrefix = if (bundleDir.isNotEmpty()) "$bundleDir/" else ""
+                        val bundleOrigin = extractExactOrigin(resolvedBundleUrl)
+                        val targetOrigin = extractExactOrigin(targetUrl)
+                        val cleanTarget = targetUrl.substringBefore("?").substringBefore("#")
+                        if (bundlePrefix.isNotEmpty() &&
+                            bundleOrigin.isNotEmpty() &&
+                            targetOrigin == bundleOrigin &&
+                            (cleanTarget.startsWith(bundlePrefix) || cleanTarget == cleanBundle)
+                        ) {
                             return false
                         }
                     }
@@ -1592,15 +1635,32 @@ class AdsosBannerView @JvmOverloads constructor(
         mainHandler.removeCallbacks(viewabilityPoller)
     }
 
+    private fun extractExactOrigin(rawUrl: String): String {
+        return runCatching {
+            val u = java.net.URI(rawUrl)
+            val scheme = u.scheme?.lowercase().orEmpty()
+            val host = u.host?.lowercase().orEmpty()
+            if (scheme.isEmpty() || host.isEmpty()) return ""
+            val port = if (u.port > 0) u.port else if (scheme == "https") 443 else if (scheme == "http") 80 else -1
+            if (port > 0) "$scheme://$host:$port" else "$scheme://$host"
+        }.getOrDefault("")
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        onBackground()
+    }
+
     fun onDestroy() {
         mainHandler.removeCallbacks(viewabilityPoller)
         val d = activeDecision
         val c = client
         if (d != null && c != null && !rendered && !passbackActive) {
-            ioExecutor.execute {
+            runIo {
                 runCatching { c.releaseOnNoRender(d, "view_destroyed") }
             }
         }
+        ioExecutor.shutdown()
         webView?.destroy()
         webView = null
         activeDecision = null

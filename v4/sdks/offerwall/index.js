@@ -224,8 +224,92 @@ function resolveRewardPolicy(raw) {
   };
 }
 
+const MAX_OFFERWALL_CACHE_ENTRIES = 512;
 const hiddenOfferExpiry = new Map();
 const persistedClaimedEventIds = new Set();
+
+function setBoundedMap(map, key, val) {
+  if (!map.has(key) && map.size >= MAX_OFFERWALL_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, val);
+}
+
+function addBoundedSet(set, key) {
+  if (!set.has(key) && set.size >= MAX_OFFERWALL_CACHE_ENTRIES) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+  set.add(key);
+}
+
+function isLoopbackHost(host) {
+  let h = String(host || '').trim().toLowerCase();
+  if (h.startsWith('[') && h.endsWith(']') && h.length > 2) h = h.slice(1, -1);
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1';
+}
+
+function isSecurePlatformUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s || /[\u0000-\u001F\u007F]/.test(s)) return false;
+  if (s.charAt(0) === '/' && s.charAt(1) !== '/' && s.charAt(1) !== '\\') return true;
+  const m = s.match(/^(https?):\/\/([^/?#]+)/i);
+  if (!m) return false;
+  const scheme = m[1].toLowerCase();
+  const authority = m[2];
+  if (authority.indexOf('@') >= 0) return false;
+  const host = authority.charAt(0) === '['
+    ? authority.slice(0, authority.indexOf(']') + 1)
+    : authority.split(':')[0];
+  if (!host) return false;
+  if (scheme === 'https') return true;
+  return isLoopbackHost(host);
+}
+
+function parseTrackerProof(trackerUrl) {
+  const raw = String(trackerUrl || '').trim();
+  const out = { rid: '', exp: '', sig: '' };
+  if (!raw) return out;
+  const qIdx = raw.indexOf('?');
+  if (qIdx < 0) return out;
+  const qPart = raw.slice(qIdx + 1).split('#')[0];
+  const pairs = qPart.split('&');
+  for (let i = 0; i < pairs.length; i++) {
+    const eq = pairs[i].indexOf('=');
+    if (eq <= 0) continue;
+    const k = decodeURIComponent(pairs[i].slice(0, eq).replace(/\+/g, ' '));
+    const v = decodeURIComponent(pairs[i].slice(eq + 1).replace(/\+/g, ' '));
+    if (k === 'rid' || k === 'exp' || k === 'sig') out[k] = v;
+  }
+  return out;
+}
+
+function injectClickIdQuery(rawUrl, clickId) {
+  const cid = String(clickId || '').trim();
+  if (!rawUrl || !cid || /[?&]cid=/.test(rawUrl)) return rawUrl;
+  return rawUrl + (rawUrl.indexOf('?') >= 0 ? '&' : '?') + 'cid=' + encodeURIComponent(cid);
+}
+
+function resolveOfferClickPlan(offer) {
+  if (!offer || typeof offer !== 'object') return null;
+  const mode = String(offer.clickNavigationMode || offer.click_navigation_mode || '').trim().toLowerCase();
+  const clickId = String(offer.clickId || offer.click_id || '').trim();
+  const deepLink = sanitizeHref(offer.resolvedDeepLinkUrl || offer.resolved_deep_link_url || offer.deepLinkUrl || '');
+  const landing = sanitizeHref(offer.resolvedLandingUrl || offer.resolved_landing_url || offer.landingUrl || '');
+  const redirectUrl = sanitizeHref(offer.clickRedirectUrl || offer.click_redirect_url || '');
+  const forceRedirect = mode === 'redirect_only' || mode === 'force_302_redirect' || mode === 'redirect';
+  const forceDirect = mode === 'direct_with_beacon' || mode === 'direct_resolved_url' || mode === 'direct_async';
+  const autoMode = !mode || mode === 'dual_track_auto';
+  if (forceRedirect || (!forceDirect && autoMode && !deepLink && redirectUrl && landing)) {
+    if (redirectUrl && isSecurePlatformUrl(redirectUrl)) {
+      return { mode: 'redirect', url: redirectUrl, shouldPostAsyncClick: false, clickId };
+    }
+  }
+  const target = deepLink || landing || redirectUrl;
+  if (!target) return null;
+  return { mode: 'direct_async', url: injectClickIdQuery(target, clickId), shouldPostAsyncClick: true, clickId };
+}
 
 function claimedEventStorageKey(brandId, userId, eventId) {
   return 'adsos_ow_claimed_ev_' + String(brandId || '') + '|' + String(userId || '') + '|' + String(eventId || '');
@@ -239,7 +323,7 @@ function isClaimedEventPersisted(brandId, userId, eventId) {
   try {
     if (typeof sessionStorage !== 'undefined' && sessionStorage && typeof sessionStorage.getItem === 'function') {
       if (sessionStorage.getItem(key) === '1') {
-        persistedClaimedEventIds.add(key);
+        addBoundedSet(persistedClaimedEventIds, key);
         return true;
       }
     }
@@ -251,7 +335,7 @@ function persistClaimedEvent(brandId, userId, eventId) {
   const eid = String(eventId || '').trim();
   if (!eid) return;
   const key = claimedEventStorageKey(brandId, userId, eid);
-  persistedClaimedEventIds.add(key);
+  addBoundedSet(persistedClaimedEventIds, key);
   try {
     if (typeof sessionStorage !== 'undefined' && sessionStorage && typeof sessionStorage.setItem === 'function') {
       sessionStorage.setItem(key, '1');
@@ -283,7 +367,7 @@ function recordOfferClickHide(offer, nowMs) {
   const key = offerHideKey(offer);
   if (!key || !Number.isFinite(sec) || sec <= 0) return false;
   const until = (typeof nowMs === 'number' ? nowMs : Date.now()) + Math.floor(sec) * 1000;
-  hiddenOfferExpiry.set(key, until);
+  setBoundedMap(hiddenOfferExpiry, key, until);
   try {
     if (typeof sessionStorage !== 'undefined' && sessionStorage && typeof sessionStorage.setItem === 'function') {
       sessionStorage.setItem('adsos_ow_hide_' + key, String(until));
@@ -494,6 +578,12 @@ function normalizeOffer(raw, idx, fallbackCurrency) {
     initials,
     iconUrl,
     landingUrl,
+    resolvedLandingUrl: sanitizeHref(r.resolvedLandingUrl || r.resolved_landing_url || ''),
+    resolvedDeepLinkUrl: sanitizeHref(r.resolvedDeepLinkUrl || r.resolved_deep_link_url || r.deepLinkUrl || ''),
+    clickRedirectUrl: sanitizeHref(r.clickRedirectUrl || r.click_redirect_url || ''),
+    clickNavigationMode: String(r.clickNavigationMode || r.click_navigation_mode || '').trim(),
+    clickId: String(r.clickId || r.click_id || '').trim(),
+    trackers: r.trackers && typeof r.trackers === 'object' ? Object.assign({}, r.trackers) : null,
     whyThisAdUrl,
     adLabel,
     promoCode,
@@ -706,6 +796,12 @@ function decisionToOffer(decision, reqOpts) {
     brandName: decision.sponsorName || decision.brandName || 'Sponsored',
     iconUrl: decision.iconUrl || decision.imageUrl || '',
     landingUrl: decision.resolvedLandingUrl || decision.clickRedirectUrl || decision.landingUrl || '',
+    resolvedLandingUrl: decision.resolvedLandingUrl || decision.resolved_landing_url || decision.landingUrl || '',
+    resolvedDeepLinkUrl: decision.resolvedDeepLinkUrl || decision.resolved_deep_link_url || decision.deepLinkUrl || '',
+    clickRedirectUrl: decision.clickRedirectUrl || decision.click_redirect_url || '',
+    clickNavigationMode: decision.clickNavigationMode || decision.click_navigation_mode || '',
+    clickId: decision.clickId || decision.click_id || '',
+    trackers: decision.trackers && typeof decision.trackers === 'object' ? Object.assign({}, decision.trackers) : null,
     rewardAmount: decision.rewardAmount,
     rewardLabel: decision.rewardLabel,
     rewardPolicy: decision.rewardPolicy || decision.reward_policy || null,
@@ -739,6 +835,22 @@ function mountOfferwall(container, client, opts) {
     destroyed: false
   };
 
+  const impressedOfferKeys = new Set();
+
+  function emitImpressionsForVisibleOffers() {
+    if (state.destroyed || !client || typeof client.trackImpression !== 'function') return;
+    const nowMs = Date.now();
+    for (let i = 0; i < state.offers.length; i++) {
+      const offer = state.offers[i];
+      if (!offer || offer.reported || isOfferHidden(offer, nowMs)) continue;
+      if (!offer.trackers || !offer.trackers.impression) continue;
+      const impKey = String(offer.requestId || offer.id || offer.taskId || '');
+      if (!impKey || impressedOfferKeys.has(impKey)) continue;
+      addBoundedSet(impressedOfferKeys, impKey);
+      void Promise.resolve(client.trackImpression(offer, true)).catch(() => {});
+    }
+  }
+
   function render() {
     if (state.destroyed) return '';
     const html = renderOfferwallHtml(state.offers, Object.assign({}, o, {
@@ -753,6 +865,7 @@ function mountOfferwall(container, client, opts) {
     }));
     if ('innerHTML' in container) {
       container.innerHTML = html;
+      emitImpressionsForVisibleOffers();
     }
     return html;
   }
@@ -854,14 +967,19 @@ function mountOfferwall(container, client, opts) {
       rememberStartToken(offer, incomingTok);
     }
     offer.status = 'in_progress';
+    const clickPlan = resolveOfferClickPlan(offer);
+    if (client && typeof client.trackClick === 'function' && offer.trackers && offer.trackers.click && (!clickPlan || clickPlan.shouldPostAsyncClick)) {
+      void Promise.resolve(client.trackClick(offer)).catch(() => {});
+    }
     if (offer.hideAfterClickSec > 0) {
       recordOfferClickHide(offer);
     }
     render();
+    const targetUrl = (clickPlan && clickPlan.url) || offer.landingUrl;
     if (typeof o.onOpenOffer === 'function') {
-      o.onOpenOffer(offer);
-    } else if (offer.landingUrl && typeof window !== 'undefined' && typeof window.open === 'function') {
-      window.open(offer.landingUrl, '_blank', 'noopener,noreferrer');
+      o.onOpenOffer(offer, targetUrl);
+    } else if (targetUrl && typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
     }
     if (typeof o.onOfferStart === 'function') o.onOfferStart(offer);
     return offer;
@@ -942,7 +1060,9 @@ function mountOfferwall(container, client, opts) {
           payoutMicros: offer.payoutMicros,
           currency: offer.currency,
           signature: ext.signature || offer.signature || '',
-          taskStartToken: resolvedStartToken
+          taskStartToken: resolvedStartToken,
+          rewardProxyUrl: ext.rewardProxyUrl || o.rewardProxyUrl || '',
+          onRewardCallback: ext.onRewardCallback || o.onRewardCallback || null
         });
       } catch (_) {
         if (state.verifyingOfferId === offer.id) state.verifyingOfferId = '';
@@ -978,11 +1098,14 @@ function mountOfferwall(container, client, opts) {
       }
       const brandScope = String(o.brandId || (client && client.brandId) || '').trim();
       const userScope = respUserId || uid;
+      // R3-05 / A5-D5-06: Reject/dedup cross-session server replays (body.replay === true) so user balance is NEVER double-credited!
+      const isServerReplay = body.replay === true;
       const alreadyClaimedGlobally = isClaimedEventPersisted(brandScope, userScope, respEventId);
-      if (offer.status === 'claimed' || claimedEventIds.has(respEventId) || alreadyClaimedGlobally) {
+      if (isServerReplay || offer.status === 'claimed' || claimedEventIds.has(respEventId) || alreadyClaimedGlobally) {
         offer.status = 'claimed';
         offer.claimedEventId = offer.claimedEventId || respEventId;
         claimedEventIds.add(respEventId);
+        persistClaimedEvent(brandScope, userScope, respEventId);
         claimedOffersByKey.set(offer.id, offer.claimedEventId);
         claimedOffersByKey.set(offer.taskId, offer.claimedEventId);
         const liveRef = findOffer(offer.id) || findOffer(offer.taskId);
@@ -1087,7 +1210,7 @@ function mountOfferwall(container, client, opts) {
       const offer = findOffer(id);
       if (!offer || offer.status === 'claimed') return;
       if (offer.status === 'available') {
-        startOffer(id);
+        void beginOffer(id);
       } else if (offer.status === 'in_progress') {
         void completeOffer(id);
       }
@@ -1123,6 +1246,15 @@ function mountOfferwall(container, client, opts) {
     },
     destroy() {
       state.destroyed = true;
+      if (client && typeof client.releaseOnNoRender === 'function') {
+        for (let i = 0; i < state.offers.length; i++) {
+          const offer = state.offers[i];
+          const impKey = offer ? String(offer.requestId || offer.id || offer.taskId || '') : '';
+          if (offer && offer.trackers && offer.trackers.impression && impKey && !impressedOfferKeys.has(impKey)) {
+            void Promise.resolve(client.releaseOnNoRender(offer, 'offerwall_destroyed')).catch(() => {});
+          }
+        }
+      }
       if (typeof container.removeEventListener === 'function') {
         container.removeEventListener('click', onClick);
       }
@@ -1148,24 +1280,39 @@ function buildOfferwallAdRequest(opts) {
 }
 
 class AdsosOfferwallClient {
-  constructor(endpointOrOpts, brandId = '') {
+  constructor(endpointOrOpts, brandId = '', options = null) {
     if (endpointOrOpts && typeof endpointOrOpts === 'object') {
       this.endpoint = String(endpointOrOpts.endpoint || '').replace(/\/+$/, '');
       this.brandId = String(endpointOrOpts.brandId || endpointOrOpts.brand_id || brandId || '').trim();
       this.fetchImpl = typeof endpointOrOpts.fetchImpl === 'function' ? endpointOrOpts.fetchImpl : null;
+      this.rewardProxyUrl = String(endpointOrOpts.rewardProxyUrl || endpointOrOpts.reward_proxy_url || '').trim();
+      this.onRewardCallback = typeof endpointOrOpts.onRewardCallback === 'function' ? endpointOrOpts.onRewardCallback : null;
+      this.allowDirectCallback = endpointOrOpts.allowDirectCallback !== false;
+      this.allowInsecureHttp = Boolean(endpointOrOpts.allowInsecureHttp);
     } else {
+      const opt = options && typeof options === 'object' ? options : {};
       this.endpoint = String(endpointOrOpts || '').replace(/\/+$/, '');
       this.brandId = String(brandId || '').trim();
-      this.fetchImpl = null;
+      this.fetchImpl = typeof opt.fetchImpl === 'function' ? opt.fetchImpl : null;
+      this.rewardProxyUrl = String(opt.rewardProxyUrl || opt.reward_proxy_url || '').trim();
+      this.onRewardCallback = typeof opt.onRewardCallback === 'function' ? opt.onRewardCallback : null;
+      this.allowDirectCallback = opt.allowDirectCallback !== false;
+      this.allowInsecureHttp = Boolean(opt.allowInsecureHttp);
+    }
+    if (this.endpoint && !this.allowInsecureHttp && !isSecurePlatformUrl(this.endpoint)) {
+      throw new Error('AdsOS Offerwall endpoint requires https:// (loopback http:// allowed only for localhost tests): ' + this.endpoint);
+    }
+    if (this.rewardProxyUrl && !this.allowInsecureHttp && !isSecurePlatformUrl(this.rewardProxyUrl)) {
+      throw new Error('AdsOS Offerwall rewardProxyUrl requires same-origin path or https://: ' + this.rewardProxyUrl);
     }
   }
 
-  async _post(path, payload, brandOverride) {
+  async _postUrl(targetUrl, payload, brandOverride) {
     const brand = String(brandOverride !== undefined ? brandOverride : this.brandId).trim();
     const headers = { 'Content-Type': 'application/json' };
     if (brand) headers['X-AdsOS-Brand-ID'] = brand;
     const fn = this.fetchImpl || fetch;
-    const res = await fn(this.endpoint + path, {
+    const res = await fn(targetUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload)
@@ -1174,9 +1321,58 @@ class AdsosOfferwallClient {
     return { status: res.status, ok: res.ok, body };
   }
 
+  async _post(path, payload, brandOverride) {
+    return this._postUrl(this.endpoint + path, payload, brandOverride);
+  }
+
   requestOffer(opts) {
     const o = opts || {};
     return this._post('/v1/ad/request', buildOfferwallAdRequest(o), o.brandId);
+  }
+
+  trackImpression(offerOrDecision, rendered = true) {
+    const trackers = offerOrDecision && offerOrDecision.trackers;
+    const proof = parseTrackerProof(trackers && trackers.impression);
+    if (!proof.rid || !proof.sig) return Promise.resolve({ status: 204, ok: true, body: null });
+    return this._post('/v1/events/batch', {
+      events: [{
+        request_id: proof.rid,
+        event_type: 'impression',
+        exp: proof.exp,
+        sig: proof.sig,
+        rendered: Boolean(rendered)
+      }]
+    });
+  }
+
+  trackClick(offerOrDecision, opts) {
+    const o = opts || {};
+    const trackers = offerOrDecision && offerOrDecision.trackers;
+    const proof = parseTrackerProof(trackers && trackers.click);
+    if (!proof.rid || !proof.sig) return Promise.resolve({ status: 204, ok: true, body: null });
+    const clickId = String((offerOrDecision && (offerOrDecision.clickId || offerOrDecision.click_id)) || '').trim();
+    const ev = {
+      request_id: proof.rid,
+      event_type: 'click',
+      exp: proof.exp,
+      sig: proof.sig,
+      visible_ratio_bps: typeof o.visibleRatioBps === 'number' ? o.visibleRatioBps : 10000,
+      page_visible: o.pageVisible !== false
+    };
+    if (clickId) ev.event_id = clickId;
+    return this._post('/v1/events/batch', { events: [ev] });
+  }
+
+  releaseOnNoRender(offerOrDecision, reason = 'no_render') {
+    const trackers = offerOrDecision && offerOrDecision.trackers;
+    const proof = parseTrackerProof(trackers && trackers.impression);
+    if (!proof.rid || !proof.sig) return Promise.resolve({ status: 204, ok: true, body: null });
+    return this._post('/v1/reservations/release', {
+      request_id: proof.rid,
+      exp: proof.exp,
+      sig: proof.sig,
+      reason: String(reason || 'no_render')
+    });
   }
 
   async startTask(opts) {
@@ -1217,6 +1413,21 @@ class AdsosOfferwallClient {
     if (o.requestId) payload.request_id = String(o.requestId);
     if (taskStartToken) payload.task_start_token = taskStartToken;
     if (brand) payload.brand_id = brand;
+    // R3-05 / A5-D5-06: Prefer host-app S2S signing callback/proxy (NEVER embed HMAC secrets in browser JS!).
+    const callbackFn = typeof o.onRewardCallback === 'function' ? o.onRewardCallback : this.onRewardCallback;
+    if (callbackFn) {
+      return Promise.resolve(callbackFn(payload, { brandId: brand, endpoint: this.endpoint }));
+    }
+    const proxyUrl = String(o.rewardProxyUrl || this.rewardProxyUrl || '').trim();
+    if (proxyUrl) {
+      if (!this.allowInsecureHttp && !isSecurePlatformUrl(proxyUrl)) {
+        return Promise.reject(new Error('AdsOS Offerwall rewardProxyUrl requires same-origin path or https://'));
+      }
+      return this._postUrl(proxyUrl, payload, brand);
+    }
+    if (!this.allowDirectCallback) {
+      return Promise.resolve({ status: 0, ok: false, body: { ok: false, error: 'reward_proxy_required' } });
+    }
     return this._post('/v1/offerwall/callback', payload, brand);
   }
 

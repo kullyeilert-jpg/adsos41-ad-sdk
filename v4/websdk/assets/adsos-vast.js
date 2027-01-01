@@ -96,7 +96,15 @@
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
+      .replace(/&apos;|&#39;|&#x27;/gi, "'")
       .trim();
+  }
+
+  function extractXmlAttr(attrs, name) {
+    var re = new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i');
+    var m = String(attrs || '').match(re);
+    if (!m) return '';
+    return decodeXmlEntities(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : ''));
   }
 
   function extractTag(xml, tag) {
@@ -118,10 +126,13 @@
 
   function extractTrackingUrls(xml) {
     var out = {};
-    var re = /<Tracking\s+event="([^"]+)"[^>]*>([\s\S]*?)<\/Tracking>/gi;
+    var re = /<Tracking\b([^>]*)>([\s\S]*?)<\/Tracking>/gi;
     var m;
     while ((m = re.exec(String(xml || ''))) !== null) {
-      out[m[1]] = decodeXmlEntities(m[2]);
+      var evName = extractXmlAttr(m[1], 'event');
+      if (evName) {
+        out[evName] = decodeXmlEntities(m[2]);
+      }
     }
     return out;
   }
@@ -133,13 +144,13 @@
     while ((m = vRe.exec(String(xml || ''))) !== null) {
       var attrs = m[1] || '';
       var body = m[2] || '';
-      var vendorMatch = attrs.match(/vendor="([^"]+)"/i);
+      var vendor = extractXmlAttr(attrs, 'vendor');
       var jsMatch = body.match(/<JavaScriptResource\b([^>]*)>([\s\S]*?)<\/JavaScriptResource>/i);
-      var frameworkMatch = jsMatch ? (jsMatch[1] || '').match(/apiFramework="([^"]+)"/i) : null;
+      var apiFramework = jsMatch ? extractXmlAttr(jsMatch[1] || '', 'apiFramework') : '';
       var paramsMatch = body.match(/<VerificationParameters[^>]*>([\s\S]*?)<\/VerificationParameters>/i);
       out.push({
-        vendor: vendorMatch ? decodeXmlEntities(vendorMatch[1]) : '',
-        apiFramework: frameworkMatch ? decodeXmlEntities(frameworkMatch[1]) : 'omid',
+        vendor: vendor,
+        apiFramework: apiFramework || 'omid',
         javaScriptResource: jsMatch ? decodeXmlEntities(jsMatch[2]) : '',
         verificationParameters: paramsMatch ? decodeXmlEntities(paramsMatch[1]) : '',
       });
@@ -192,16 +203,16 @@
     while ((m = re.exec(String(xml || ''))) !== null) {
       var attrs = m[1] || '';
       var body = m[2] || '';
-      var idM = attrs.match(/\bid="([^"]+)"/i);
-      var wM = attrs.match(/\bwidth="(\d+)"/i);
-      var hM = attrs.match(/\bheight="(\d+)"/i);
+      var idVal = extractXmlAttr(attrs, 'id');
+      var wVal = extractXmlAttr(attrs, 'width');
+      var hVal = extractXmlAttr(attrs, 'height');
       var staticM = body.match(/<StaticResource\b[^>]*>([\s\S]*?)<\/StaticResource>/i);
       var iframeM = body.match(/<IFrameResource\b[^>]*>([\s\S]*?)<\/IFrameResource>/i);
       var htmlM = body.match(/<HTMLResource\b[^>]*>([\s\S]*?)<\/HTMLResource>/i);
       out.push({
-        id: idM ? decodeXmlEntities(idM[1]) : ('comp_' + (out.length + 1)),
-        width: wM ? parseInt(wM[1], 10) : 300,
-        height: hM ? parseInt(hM[1], 10) : 250,
+        id: idVal || ('comp_' + (out.length + 1)),
+        width: /^\d+$/.test(wVal) ? parseInt(wVal, 10) : 300,
+        height: /^\d+$/.test(hVal) ? parseInt(hVal, 10) : 250,
         staticResource: staticM ? decodeXmlEntities(staticM[1]) : '',
         iframeResource: iframeM ? decodeXmlEntities(iframeM[1]) : '',
         htmlResource: htmlM ? decodeXmlEntities(htmlM[1]) : '',
@@ -223,18 +234,18 @@
       var cd = raw.match(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i);
       var url = decodeXmlEntities(cd ? cd[1] : raw);
       if (!url) continue;
-      var typeM = attrs.match(/\btype="([^"]+)"/i);
-      var delivM = attrs.match(/\bdelivery="([^"]+)"/i);
-      var wM = attrs.match(/\bwidth="(\d+)"/i);
-      var hM = attrs.match(/\bheight="(\d+)"/i);
-      var brM = attrs.match(/\bbitrate="(\d+)"/i);
+      var typeVal = extractXmlAttr(attrs, 'type');
+      var delivVal = extractXmlAttr(attrs, 'delivery');
+      var wVal = extractXmlAttr(attrs, 'width');
+      var hVal = extractXmlAttr(attrs, 'height');
+      var brVal = extractXmlAttr(attrs, 'bitrate');
       out.push({
         url: url,
-        type: typeM ? decodeXmlEntities(typeM[1]) : '',
-        delivery: delivM ? decodeXmlEntities(delivM[1]) : '',
-        width: wM ? Number(wM[1]) : 0,
-        height: hM ? Number(hM[1]) : 0,
-        bitrate: brM ? Number(brM[1]) : 0,
+        type: typeVal,
+        delivery: delivVal,
+        width: /^\d+$/.test(wVal) ? Number(wVal) : 0,
+        height: /^\d+$/.test(hVal) ? Number(hVal) : 0,
+        bitrate: /^\d+$/.test(brVal) ? Number(brVal) : 0,
       });
     }
     return out;
@@ -251,12 +262,19 @@
     var text = String(xml || '');
     var impressions = extractAllTags(text, 'Impression');
     var mediaFiles = extractMediaFiles(text);
-    var simidMatch = text.match(/<InteractiveCreativeFile\b[^>]*apiFramework="SIMID"[^>]*>([\s\S]*?)<\/InteractiveCreativeFile>/i);
+    var simidUrl = '';
+    var icfRe = /<InteractiveCreativeFile\b([^>]*)>([\s\S]*?)<\/InteractiveCreativeFile>/gi;
+    var icfM;
+    while ((icfM = icfRe.exec(text)) !== null) {
+      if (extractXmlAttr(icfM[1] || '', 'apiFramework').toUpperCase() === 'SIMID') {
+        simidUrl = decodeXmlEntities(icfM[2]);
+        break;
+      }
+    }
     var linearMatch = text.match(/<Linear\b([^>]*)>/i);
-    var skipAttrMatch = linearMatch ? (linearMatch[1] || '').match(/\bskipoffset\s*=\s*"([^"]+)"/i) : null;
+    var skipRaw = linearMatch ? extractXmlAttr(linearMatch[1] || '', 'skipoffset') : '';
     var durationStr = extractTag(text, 'Duration');
     var durationSec = parseVastTimeSeconds(durationStr, 0);
-    var skipRaw = skipAttrMatch ? decodeXmlEntities(skipAttrMatch[1]) : '';
     var skipOffsetSec = skipRaw ? parseVastTimeSeconds(skipRaw, durationSec || 0) : null;
     return {
       isWrapper: /<Wrapper\b/i.test(text) && !/<InLine\b/i.test(text),
@@ -277,7 +295,7 @@
       tracking: extractTrackingUrls(text),
       verifications: extractAdVerifications(text),
       companions: extractCompanionAds(text),
-      simidUrl: simidMatch ? decodeXmlEntities(simidMatch[1]) : '',
+      simidUrl: simidUrl,
     };
   }
 
@@ -389,14 +407,14 @@
     while ((m = re.exec(String(xml || ''))) !== null) {
       var attrs = m[1] || '';
       var body = m[2] || '';
-      var offMatch = attrs.match(/timeOffset="([^"]+)"/i);
-      var idMatch = attrs.match(/breakId="([^"]+)"/i);
-      var typeMatch = attrs.match(/breakType="([^"]+)"/i);
+      var offVal = extractXmlAttr(attrs, 'timeOffset');
+      var idVal = extractXmlAttr(attrs, 'breakId');
+      var typeVal = extractXmlAttr(attrs, 'breakType');
       var tagUri = extractTag(body, '(?:vmap:)?AdTagURI');
       breaks.push({
-        breakId: idMatch ? decodeXmlEntities(idMatch[1]) : 'break_' + (breaks.length + 1),
-        breakType: typeMatch ? decodeXmlEntities(typeMatch[1]) : 'linear',
-        timeOffset: offMatch ? decodeXmlEntities(offMatch[1]) : 'start',
+        breakId: idVal || ('break_' + (breaks.length + 1)),
+        breakType: typeVal || 'linear',
+        timeOffset: offVal || 'start',
         adTagUri: tagUri,
       });
     }
@@ -538,6 +556,8 @@
     var nowFn = typeof options.now === 'function' ? options.now : function () { return Date.now(); };
     var fired = {};
     var interrupted = false;
+    var playbackErrored = false;
+    var skipCallbackFired = false;
     var playStartedAt = 0;
     var isPlaying = false;
     var viewabilityThreshold = typeof options.viewabilityThreshold === 'number' ? options.viewabilityThreshold : 0.5;
@@ -622,12 +642,17 @@
           urls.push(parsedVast.tracking[evName]);
         }
       }
+      var safeUrls = [];
+      for (var ui = 0; ui < urls.length; ui++) {
+        var su = sanitizeVastHref(urls[ui]);
+        if (su) safeUrls.push(su);
+      }
       var probeFields = readProbeFields(extraTelemetry);
       var hasProbeFields = Boolean(probeFields.probe_session_id || probeFields.sealed_evidence);
       var telemetry = (QUARTILE_EVENTS[evName] || evName === 'viewability')
         ? readTelemetry(extraTelemetry)
         : (hasProbeFields ? probeFields : null);
-      if (urls.length === 0 && !(evName === 'viewability' && typeof options.onViewable === 'function')) return;
+      if (safeUrls.length === 0 && !(evName === 'viewability' && typeof options.onViewable === 'function')) return;
       fired[evName] = true;
       dispatchOm(evName, telemetry);
       if (QUARTILE_EVENTS[evName] && typeof options.onQuartile === 'function') {
@@ -637,11 +662,14 @@
         options.onViewable(telemetry);
       }
       if (!send) return;
-      for (var i = 0; i < urls.length; i++) {
+      for (var i = 0; i < safeUrls.length; i++) {
         var targetUrl = (QUARTILE_EVENTS[evName] || evName === 'viewability' || hasProbeFields)
-          ? appendVastTelemetryParams(urls[i], telemetry)
-          : urls[i];
-        void send(targetUrl, { method: 'GET', keepalive: true });
+          ? appendVastTelemetryParams(safeUrls[i], telemetry)
+          : safeUrls[i];
+        var finalSafeUrl = sanitizeVastHref(targetUrl);
+        if (finalSafeUrl) {
+          void send(finalSafeUrl, { method: 'GET', keepalive: true });
+        }
       }
     }
 
@@ -701,10 +729,15 @@
       if (ev && typeof ev.preventDefault === 'function') {
         ev.preventDefault();
       }
-      var clickTrackingUrls = (parsedVast && Array.isArray(parsedVast.clickTracking)) ? parsedVast.clickTracking : [];
-      if (send) {
-        for (var ci = 0; ci < clickTrackingUrls.length; ci++) {
-          void send(clickTrackingUrls[ci], { method: 'GET', keepalive: true });
+      var rawClickTracking = (parsedVast && Array.isArray(parsedVast.clickTracking)) ? parsedVast.clickTracking : [];
+      var clickTrackingUrls = [];
+      for (var ci = 0; ci < rawClickTracking.length; ci++) {
+        var safeTrack = sanitizeVastHref(rawClickTracking[ci]);
+        if (safeTrack) {
+          clickTrackingUrls.push(safeTrack);
+          if (send) {
+            void send(safeTrack, { method: 'GET', keepalive: true });
+          }
         }
       }
       var safeClickThrough = sanitizeVastHref(parsedVast && parsedVast.clickThrough);
@@ -754,18 +787,24 @@
       interrupted = true;
       isPlaying = false;
       clearViewabilityTimer();
-      var interruptUrl = parsedVast && parsedVast.tracking && parsedVast.tracking.interrupt;
+      var interruptUrl = sanitizeVastHref(parsedVast && parsedVast.tracking && parsedVast.tracking.interrupt);
       if (send && interruptUrl) {
         fired.interrupt = true;
         void send(interruptUrl, { method: 'GET', keepalive: true });
       }
     }
     function onError() {
+      playbackErrored = true;
+      if (ctrlHandle && typeof ctrlHandle.unlockSkipOnError === 'function') {
+        ctrlHandle.unlockSkipOnError();
+      }
       if (interrupted || fired.complete) return;
       interrupted = true;
       isPlaying = false;
       clearViewabilityTimer();
-      var errorUrl = (parsedVast && parsedVast.tracking && parsedVast.tracking.error) || (parsedVast && parsedVast.error) || (parsedVast && parsedVast.tracking && parsedVast.tracking.interrupt);
+      var errorUrl = sanitizeVastHref(parsedVast && parsedVast.tracking && parsedVast.tracking.error) ||
+        sanitizeVastHref(parsedVast && parsedVast.error) ||
+        sanitizeVastHref(parsedVast && parsedVast.tracking && parsedVast.tracking.interrupt);
       if (send && errorUrl) {
         fired.error = true;
         void send(errorUrl, { method: 'GET', keepalive: true });
@@ -773,13 +812,26 @@
     }
 
     function skip() {
-      if (interrupted || fired.complete) return false;
+      if (fired.complete) return false;
+      if (interrupted) {
+        if (playbackErrored && !skipCallbackFired) {
+          skipCallbackFired = true;
+          if (typeof options.onSkip === 'function') {
+            options.onSkip();
+          }
+          return true;
+        }
+        return false;
+      }
+      fire('skip');
       interrupted = true;
       isPlaying = false;
       clearViewabilityTimer();
-      fire('skip');
-      if (typeof options.onSkip === 'function') {
-        options.onSkip();
+      if (!skipCallbackFired) {
+        skipCallbackFired = true;
+        if (typeof options.onSkip === 'function') {
+          options.onSkip();
+        }
       }
       return true;
     }
@@ -808,6 +860,8 @@
     var ctrlHandle = null;
     if (options.controlsContainer && typeof document !== 'undefined') {
       ctrlHandle = attachVideoControls(options.controlsContainer, videoEl, parsedVast, Object.assign({}, options, {
+        fetchImpl: send,
+        skipBeaconsHandledByPlayer: true,
         onSkip: function () {
           skip();
         },
@@ -816,7 +870,7 @@
     }
     var renderedCompanions = [];
     if (options.companionContainer && parsedVast && Array.isArray(parsedVast.companions) && parsedVast.companions.length > 0) {
-      renderedCompanions = renderCompanionAds(options.companionContainer, parsedVast, options);
+      renderedCompanions = renderCompanionAds(options.companionContainer, parsedVast, Object.assign({}, options, { fetchImpl: send }));
     }
 
     if (videoEl && typeof videoEl.addEventListener === 'function') {
@@ -868,73 +922,78 @@
     var send = options.fetchImpl || (typeof fetch === 'function' ? fetch : null);
     var mounted = [];
     for (var i = 0; i < companions.length; i++) {
-      var comp = companions[i];
-      if (!comp) continue;
-      var cw = comp.width > 0 ? comp.width : 300;
-      var ch = comp.height > 0 ? comp.height : 250;
-      var wrap = document.createElement('div');
-      wrap.setAttribute('data-adsos-vast-companion', '1');
-      wrap.setAttribute('data-companion-id', String(comp.id || ('comp_' + (i + 1))));
-      wrap.style.cssText = 'position:relative;display:inline-block;width:' + cw + 'px;height:' + ch + 'px;max-width:100%;overflow:hidden;border-radius:8px;border:1px solid rgba(148,163,184,0.28);background:#0f172a;box-sizing:border-box;';
-      var safeStatic = sanitizeVastHref(comp.staticResource);
-      var safeIframe = sanitizeVastHref(comp.iframeResource);
-      var safeClick = sanitizeVastHref(comp.clickThrough || (parsedVast && parsedVast.clickThrough));
-      if (safeStatic) {
-        var img = document.createElement('img');
-        img.src = safeStatic;
-        img.width = cw;
-        img.height = ch;
-        img.setAttribute('alt', (parsedVast && parsedVast.adTitle) || 'Sponsored companion');
-        img.style.cssText = 'display:block;width:100%;height:100%;object-fit:cover;border:0;';
-        if (safeClick) {
-          var a = document.createElement('a');
-          a.href = safeClick;
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
-          a.style.cssText = 'display:block;width:100%;height:100%;text-decoration:none;';
-          a.onclick = function () {
-            if (send && Array.isArray(comp.clickTracking)) {
-              for (var ci = 0; ci < comp.clickTracking.length; ci++) {
-                void send(comp.clickTracking[ci], { method: 'GET', keepalive: true });
+      (function (comp, compIndex) {
+        if (!comp) return;
+        var cw = comp.width > 0 ? comp.width : 300;
+        var ch = comp.height > 0 ? comp.height : 250;
+        var wrap = document.createElement('div');
+        wrap.setAttribute('data-adsos-vast-companion', '1');
+        wrap.setAttribute('data-companion-id', String(comp.id || ('comp_' + (compIndex + 1))));
+        wrap.style.cssText = 'position:relative;display:inline-block;width:' + cw + 'px;height:' + ch + 'px;max-width:100%;overflow:hidden;border-radius:8px;border:1px solid rgba(148,163,184,0.28);background:#0f172a;box-sizing:border-box;';
+        var safeStatic = sanitizeVastHref(comp.staticResource);
+        var safeIframe = sanitizeVastHref(comp.iframeResource);
+        var safeClick = sanitizeVastHref(comp.clickThrough || (parsedVast && parsedVast.clickThrough));
+        if (safeStatic) {
+          var img = document.createElement('img');
+          img.src = safeStatic;
+          img.width = cw;
+          img.height = ch;
+          img.setAttribute('alt', (parsedVast && parsedVast.adTitle) || 'Sponsored companion');
+          img.style.cssText = 'display:block;width:100%;height:100%;object-fit:cover;border:0;';
+          if (safeClick) {
+            var a = document.createElement('a');
+            a.href = safeClick;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.style.cssText = 'display:block;width:100%;height:100%;text-decoration:none;';
+            a.onclick = function () {
+              if (send && Array.isArray(comp.clickTracking)) {
+                for (var ci = 0; ci < comp.clickTracking.length; ci++) {
+                  var safeCompTrack = sanitizeVastHref(comp.clickTracking[ci]);
+                  if (safeCompTrack) {
+                    void send(safeCompTrack, { method: 'GET', keepalive: true });
+                  }
+                }
               }
-            }
-          };
-          a.appendChild(img);
-          wrap.appendChild(a);
+            };
+            a.appendChild(img);
+            wrap.appendChild(a);
+          } else {
+            wrap.appendChild(img);
+          }
+        } else if (safeIframe) {
+          var ifr = document.createElement('iframe');
+          ifr.src = safeIframe;
+          ifr.width = String(cw);
+          ifr.height = String(ch);
+          ifr.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
+          ifr.setAttribute('referrerpolicy', 'no-referrer');
+          ifr.setAttribute('loading', 'eager');
+          ifr.style.cssText = 'border:0;display:block;width:100%;height:100%;';
+          wrap.appendChild(ifr);
+        } else if (comp.htmlResource) {
+          var hIfr = document.createElement('iframe');
+          hIfr.width = String(cw);
+          hIfr.height = String(ch);
+          hIfr.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+          hIfr.setAttribute('referrerpolicy', 'no-referrer');
+          hIfr.style.cssText = 'border:0;display:block;width:100%;height:100%;';
+          hIfr.srcdoc = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src https: data:; base-uri \'none\'; form-action \'none\'"><style>html,body{margin:0;padding:0;overflow:hidden}</style></head><body>' + String(comp.htmlResource) + '</body></html>';
+          wrap.appendChild(hIfr);
         } else {
-          wrap.appendChild(img);
+          return;
         }
-      } else if (safeIframe) {
-        var ifr = document.createElement('iframe');
-        ifr.src = safeIframe;
-        ifr.width = String(cw);
-        ifr.height = String(ch);
-        ifr.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
-        ifr.setAttribute('referrerpolicy', 'no-referrer');
-        ifr.setAttribute('loading', 'eager');
-        ifr.style.cssText = 'border:0;display:block;width:100%;height:100%;';
-        wrap.appendChild(ifr);
-      } else if (comp.htmlResource) {
-        var hIfr = document.createElement('iframe');
-        hIfr.width = String(cw);
-        hIfr.height = String(ch);
-        hIfr.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
-        hIfr.setAttribute('referrerpolicy', 'no-referrer');
-        hIfr.style.cssText = 'border:0;display:block;width:100%;height:100%;';
-        hIfr.srcdoc = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src https: data:; base-uri \'none\'; form-action \'none\'"><style>html,body{margin:0;padding:0;overflow:hidden}</style></head><body>' + String(comp.htmlResource) + '</body></html>';
-        wrap.appendChild(hIfr);
-      } else {
-        continue;
-      }
-      var compPill = document.createElement('span');
-      compPill.style.cssText = 'position:absolute;top:4px;right:4px;z-index:5;background:rgba(15,23,42,0.72);backdrop-filter:blur(6px);color:#f8fafc;border-radius:999px;padding:1px 7px;font:600 10px/1.3 system-ui,-apple-system,sans-serif;pointer-events:none;';
-      compPill.textContent = (options.i18n && options.i18n.ad_label) || 'Ad';
-      wrap.appendChild(compPill);
-      container.appendChild(wrap);
-      mounted.push(wrap);
-      if (send && comp.tracking && comp.tracking.creativeView) {
-        void send(comp.tracking.creativeView, { method: 'GET', keepalive: true });
-      }
+        var compPill = document.createElement('span');
+        compPill.style.cssText = 'position:absolute;top:4px;right:4px;z-index:5;background:rgba(15,23,42,0.72);backdrop-filter:blur(6px);color:#f8fafc;border-radius:999px;padding:1px 7px;font:600 10px/1.3 system-ui,-apple-system,sans-serif;pointer-events:none;';
+        compPill.textContent = (options.i18n && options.i18n.ad_label) || 'Ad';
+        wrap.appendChild(compPill);
+        container.appendChild(wrap);
+        mounted.push(wrap);
+        var safeCreativeView = sanitizeVastHref(comp.tracking && comp.tracking.creativeView);
+        if (send && safeCreativeView) {
+          void send(safeCreativeView, { method: 'GET', keepalive: true });
+        }
+      })(companions[i], i);
     }
     return mounted;
   }
@@ -993,7 +1052,10 @@
           options.onClick(ev);
         } else if (send && parsedVast && Array.isArray(parsedVast.clickTracking)) {
           for (var ci = 0; ci < parsedVast.clickTracking.length; ci++) {
-            void send(parsedVast.clickTracking[ci], { method: 'GET', keepalive: true });
+            var safeCtaTrack = sanitizeVastHref(parsedVast.clickTracking[ci]);
+            if (safeCtaTrack) {
+              void send(safeCtaTrack, { method: 'GET', keepalive: true });
+            }
           }
         }
       };
@@ -1131,6 +1193,7 @@
     skipRow.style.cssText = 'display:flex;align-items:center;justify-content:flex-end;padding:0 12px;';
 
     var skipBtn = null;
+    var playbackErrored = Boolean(videoEl && videoEl.error);
     var progressTrack = document.createElement('div');
     progressTrack.style.cssText = 'width:100%;height:4px;background:rgba(255,255,255,0.22);overflow:hidden;';
     var progressFill = document.createElement('div');
@@ -1154,9 +1217,9 @@
 
     function updateSkipState() {
       updateProgressAndClock();
-      if (!skipBtn || skipSec === null) return;
+      if (!skipBtn) return;
       var cur = videoEl && typeof videoEl.currentTime === 'number' ? videoEl.currentTime : 0;
-      var rem = Math.max(0, Math.ceil(skipSec - cur));
+      var rem = playbackErrored ? 0 : (skipSec !== null ? Math.max(0, Math.ceil(skipSec - cur)) : 0);
       var baseLabel = (options.i18n && options.i18n.skip_ad) || 'Skip Ad';
       if (rem <= 0) {
         skipBtn.disabled = false;
@@ -1179,16 +1242,16 @@
       }
     }
 
-    if (skipSec !== null) {
+    function ensureSkipButton() {
+      if (skipBtn) return skipBtn;
       skipBtn = document.createElement('button');
       skipBtn.type = 'button';
       skipBtn.setAttribute('data-adsos-vast-skip', '1');
       skipBtn.style.cssText = 'background:rgba(15,23,42,0.86);color:#e2e8f0;border:1px solid rgba(255,255,255,0.28);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-radius:999px;padding:7px 14px;cursor:pointer;font-size:12px;font-weight:700;min-width:24px;min-height:32px;box-shadow:0 4px 14px rgba(0,0,0,0.34);transition:background 0.15s ease,color 0.15s ease;';
-      updateSkipState();
       skipBtn.onclick = function (ev) {
         if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
         if (skipBtn.disabled) return;
-        if (send && parsedVast) {
+        if (send && parsedVast && !options.skipBeaconsHandledByPlayer) {
           var skipUrls = [];
           if (parsedVast.wrapperTracking && Array.isArray(parsedVast.wrapperTracking.skip)) {
             skipUrls = skipUrls.concat(parsedVast.wrapperTracking.skip);
@@ -1197,7 +1260,10 @@
             skipUrls.push(parsedVast.tracking.skip);
           }
           for (var i = 0; i < skipUrls.length; i++) {
-            void send(skipUrls[i], { method: 'GET', keepalive: true });
+            var safeSkipUrl = sanitizeVastHref(skipUrls[i]);
+            if (safeSkipUrl) {
+              void send(safeSkipUrl, { method: 'GET', keepalive: true });
+            }
           }
         }
         if (videoEl && typeof videoEl.pause === 'function') videoEl.pause();
@@ -1206,12 +1272,25 @@
         if (container.style) container.style.display = 'none';
       };
       skipRow.appendChild(skipBtn);
+      return skipBtn;
+    }
+
+    function unlockSkipOnError() {
+      playbackErrored = true;
+      ensureSkipButton();
+      updateSkipState();
+    }
+
+    if (skipSec !== null || playbackErrored) {
+      ensureSkipButton();
+      updateSkipState();
     }
 
     if (videoEl && typeof videoEl.addEventListener === 'function') {
       videoEl.addEventListener('timeupdate', updateSkipState);
       videoEl.addEventListener('volumechange', syncMuteIcon);
       videoEl.addEventListener('loadedmetadata', updateSkipState);
+      videoEl.addEventListener('error', unlockSkipOnError);
     }
 
     bottomZone.appendChild(skipRow);
@@ -1221,17 +1300,19 @@
 
     return {
       bar: bar,
-      skipButton: skipBtn,
+      get skipButton() { return skipBtn; },
       reportButton: reportBtn,
       muteButton: muteBtn,
       progressBar: progressFill,
       countdownEl: adLabel,
       updateSkipState: updateSkipState,
+      unlockSkipOnError: unlockSkipOnError,
       disconnect: function () {
         if (videoEl && typeof videoEl.removeEventListener === 'function') {
           videoEl.removeEventListener('timeupdate', updateSkipState);
           videoEl.removeEventListener('volumechange', syncMuteIcon);
           videoEl.removeEventListener('loadedmetadata', updateSkipState);
+          videoEl.removeEventListener('error', unlockSkipOnError);
         }
       },
     };

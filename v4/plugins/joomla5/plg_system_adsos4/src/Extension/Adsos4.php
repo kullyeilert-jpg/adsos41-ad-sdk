@@ -44,6 +44,18 @@ final class Adsos4 extends CMSPlugin
         '/v1/public/privacy/visitor-dsar' => 'application/json',
     ];
 
+    private static function isValidHttpsOrigin(string $origin): bool
+    {
+        $trimmed = rtrim(trim($origin), '/');
+        if ($trimmed === '') {
+            return false;
+        }
+        $parts = parse_url($trimmed);
+        return is_array($parts)
+            && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
+            && !empty($parts['host']);
+    }
+
     private static function bundledConfig(): array
     {
         $file = dirname(__DIR__, 2) . '/adsos4-config.json';
@@ -70,9 +82,15 @@ final class Adsos4 extends CMSPlugin
         if ($displayOrigin === '') {
             $displayOrigin = rtrim((string) ($bundled['display_origin'] ?? ($bundled['sdk_origin'] ?? '')), '/');
         }
+        if (!self::isValidHttpsOrigin($displayOrigin)) {
+            $displayOrigin = '';
+        }
         $pubApiOrigin = rtrim((string) $this->params->get('publisher_api_origin', ''), '/');
         if ($pubApiOrigin === '') {
             $pubApiOrigin = rtrim((string) ($bundled['publisher_api_origin'] ?? ''), '/');
+        }
+        if ($pubApiOrigin !== '' && !self::isValidHttpsOrigin($pubApiOrigin)) {
+            $pubApiOrigin = '';
         }
         $brandId = (string) $this->params->get('brand_id', '');
         if ($brandId === '' && isset($bundled['brand_id'])) {
@@ -87,7 +105,13 @@ final class Adsos4 extends CMSPlugin
             $locale = (string) $bundled['locale'];
         }
         $sdkOrigin = rtrim((string) ($this->params->get('sdk_origin', '') ?: ($bundled['sdk_origin'] ?? ($bundled['cdn_origin'] ?? ''))), '/');
+        if ($sdkOrigin !== '' && !self::isValidHttpsOrigin($sdkOrigin)) {
+            $sdkOrigin = '';
+        }
         $cdnOrigin = rtrim((string) ($this->params->get('cdn_origin', '') ?: ($bundled['cdn_origin'] ?? '')), '/');
+        if ($cdnOrigin !== '' && !self::isValidHttpsOrigin($cdnOrigin)) {
+            $cdnOrigin = '';
+        }
         $sdkUrl = trim((string) ($this->params->get('sdk_url', '') ?: ($bundled['sdk_url'] ?? '')));
         $universalSdkUrl = trim((string) ($this->params->get('universal_sdk_url', '') ?: ($bundled['universal_sdk_url'] ?? '')));
         $sriSha384 = trim((string) ($this->params->get('sri_sha384', '') ?: ($bundled['sri_sha384'] ?? '')));
@@ -214,9 +238,13 @@ final class Adsos4 extends CMSPlugin
             $pubApi . '/v1/sites/' . rawurlencode($cfg['site_id']) . '/ads-txt',
         ];
         foreach ($candidates as $url) {
-            $resp = $http->get($url, $headers, 5);
-            if ($resp->code === 200 && trim((string) $resp->body) !== '') {
-                return (string) $resp->body;
+            try {
+                $resp = $http->get($url, $headers, 5);
+                if ((int) $resp->code === 200 && trim((string) $resp->body) !== '') {
+                    return (string) $resp->body;
+                }
+            } catch (\Throwable $e) {
+                continue;
             }
         }
         return '';
@@ -259,6 +287,9 @@ final class Adsos4 extends CMSPlugin
         if ($defaultCt === null || $cfg['display_origin'] === '' || empty($cfg['anti_adblock_proxy'])) {
             return ['status' => 403, 'content_type' => 'application/json', 'body' => '{"ok":false,"error":"forbidden_proxy_path"}'];
         }
+        if (!self::isValidHttpsOrigin($cfg['display_origin'])) {
+            return ['status' => 403, 'content_type' => 'application/json', 'body' => '{"ok":false,"error":"insecure_display_origin"}'];
+        }
         if ($normMethod === 'OPTIONS') {
             return ['status' => 204, 'content_type' => 'application/json', 'body' => ''];
         }
@@ -289,20 +320,36 @@ final class Adsos4 extends CMSPlugin
             $headers['X-AdsOS-Proxy-Signature'] = hash_hmac('sha256', $canonical, $signingKey);
         }
 
-        $http = HttpFactory::getHttp([
-            'transport.curl' => [
-                CURLOPT_SSL_VERIFYPEER => true,
-                CURLOPT_SSL_VERIFYHOST => 2,
-            ],
-        ]);
-        $url  = $cfg['display_origin'] . $requestUri;
-        $resp = $normMethod === 'POST'
-            ? $http->post($url, $body, $headers, 5)
-            : $http->get($url, $headers, 5);
-        return [
-            'status'       => (int) $resp->code,
-            'content_type' => $defaultCt,
-            'body'         => (string) $resp->body,
-        ];
+        try {
+            $http = HttpFactory::getHttp([
+                'transport.curl' => [
+                    CURLOPT_SSL_VERIFYPEER => true,
+                    CURLOPT_SSL_VERIFYHOST => 2,
+                ],
+            ]);
+            $url  = $cfg['display_origin'] . $requestUri;
+            $resp = $normMethod === 'POST'
+                ? $http->post($url, $body, $headers, 5)
+                : $http->get($url, $headers, 5);
+            $code = (int) ($resp->code ?? 0);
+            if ($code <= 0) {
+                return [
+                    'status'       => 502,
+                    'content_type' => 'application/json',
+                    'body'         => '{"ok":false,"error":"upstream_proxy_failed"}',
+                ];
+            }
+            return [
+                'status'       => $code,
+                'content_type' => $defaultCt,
+                'body'         => (string) $resp->body,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'status'       => 502,
+                'content_type' => 'application/json',
+                'body'         => '{"ok":false,"error":"upstream_proxy_failed"}',
+            ];
+        }
     }
 }

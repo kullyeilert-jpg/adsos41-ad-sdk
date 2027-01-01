@@ -5,6 +5,7 @@ import {
   COMPLIANCE_I18N_LABELS,
   Decision,
   recordCreativeClickHide,
+  releaseOnNoRender,
   reportAdFeedback,
   resolveDualTrackClick,
   resolveRewardDisplay,
@@ -33,6 +34,15 @@ export interface AdsosRewardedModalProps {
   rewardLabel?: string;
   inline?: boolean;
   initialCompleted?: boolean;
+  /** Set true or pass renderVideoPlayer when a real native video player drives video playback. */
+  hasAttachedVideoPlayer?: boolean;
+  renderVideoPlayer?: (args: {
+    videoUrl: string;
+    muted: boolean;
+    onLoad: () => void;
+    onEnd: () => void;
+    onError: () => void;
+  }) => React.ReactNode;
   onUserEarnedReward?: (decision: Decision, reward: RewardGrantPayload) => void;
   onRewardRejected?: (decision: Decision, reason: string) => void;
   onClose?: (completed: boolean) => void;
@@ -56,6 +66,8 @@ export function AdsosRewardedModal(props: AdsosRewardedModalProps) {
     rewardLabel = 'Coins',
     inline = false,
     initialCompleted = false,
+    hasAttachedVideoPlayer = false,
+    renderVideoPlayer,
     onUserEarnedReward,
     onRewardRejected,
     onClose,
@@ -71,23 +83,50 @@ export function AdsosRewardedModal(props: AdsosRewardedModalProps) {
   const [showFeedback, setShowFeedback] = useState(false);
   const systemScheme = typeof useColorScheme === 'function' ? useColorScheme() : 'light';
   const rewardSentRef = useRef(false);
+  const impressionSentRef = useRef(false);
   const appActiveRef = useRef(true);
   const mediaFailedRef = useRef(false);
-  // Gate media readiness strictly on imageUrl (when only videoUrl is present without native Video player,
-  // do NOT deadlock countdown waiting for an unmounted <Image onLoad>!).
-  const mediaReadyRef = useRef(Boolean(!decision?.imageUrl));
+  const mediaReadyRef = useRef(false);
   const activeEffectRef = useRef(true);
   const activeRequestIdRef = useRef<string | undefined>(decision?.requestId);
 
-  const verifyAndGrantReward = async (current: Decision) => {
+  const hasVideoCreative = Boolean(String(decision?.videoUrl || '').trim());
+  const hasRealVideoPlayer = Boolean(hasAttachedVideoPlayer || renderVideoPlayer);
+
+  const emitRenderedImpressionOnce = (current: Decision) => {
+    if (impressionSentRef.current || mediaFailedRef.current || !activeEffectRef.current) return;
+    impressionSentRef.current = true;
+    if (config) {
+      void trackImpression(config, current, true);
+    }
+  };
+
+  const failMediaAndRelease = (current: Decision, reason: 'media_error' | 'poster_only') => {
+    if (mediaFailedRef.current || rewardSentRef.current) return;
+    mediaFailedRef.current = true;
+    mediaReadyRef.current = false;
+    setRewardState('rejected');
+    setUnlocked(false);
+    if (config && !impressionSentRef.current) {
+      void releaseOnNoRender(config, current, reason === 'poster_only' ? 'video_player_unavailable' : 'asset_load_error');
+    }
+    onRewardRejected?.(current, reason);
+  };
+
+  const verifyAndGrantReward = async (current: Decision, explicitEventType?: 'vast_complete' | 'reward_complete') => {
     if (rewardSentRef.current || mediaFailedRef.current || !activeEffectRef.current) return;
+    const isVideo = Boolean(String(current.videoUrl || '').trim());
+    if (isVideo && !hasRealVideoPlayer) {
+      failMediaAndRelease(current, 'poster_only');
+      return;
+    }
     rewardSentRef.current = true;
     const reqId = current.requestId;
     setRemaining(0);
     if (config) {
       setRewardState('verifying');
       try {
-        const eventType = current.videoUrl ? 'vast_complete' : 'reward_complete';
+        const eventType = explicitEventType ?? (isVideo ? 'vast_complete' : 'reward_complete');
         const res = await trackVastCompleteWithResult(config, current, 10000, eventType);
         if (!activeEffectRef.current || mediaFailedRef.current || activeRequestIdRef.current !== reqId) return;
         if (!res.rewardClaimed) {
@@ -122,14 +161,25 @@ export function AdsosRewardedModal(props: AdsosRewardedModalProps) {
     activeEffectRef.current = true;
     activeRequestIdRef.current = decision.requestId;
     rewardSentRef.current = false;
+    impressionSentRef.current = false;
     mediaFailedRef.current = false;
-    mediaReadyRef.current = Boolean(!decision.imageUrl);
+    const isVideo = Boolean(String(decision.videoUrl || '').trim());
+    const hasImage = Boolean(String(decision.imageUrl || '').trim());
+    mediaReadyRef.current = !isVideo && !hasImage;
     appActiveRef.current = !AppState || !AppState.currentState || AppState.currentState === 'active';
     const zcInit = resolveZoneControls(decision);
     setMuted(zcInit.videoStartMuted != null ? Boolean(zcInit.videoStartMuted) : true);
     setShowFeedback(false);
-    if (config) {
-      void trackImpression(config, decision, true);
+    // Honest video policy (R3-08 / A5-D5-12): never fabricate vast_complete via timer when videoUrl has no real player attached.
+    if (isVideo && !hasRealVideoPlayer) {
+      failMediaAndRelease(decision, 'poster_only');
+      return () => {
+        activeEffectRef.current = false;
+      };
+    }
+    // Emit rendered impression immediately ONLY for text-only creatives (media creatives emit inside onLoad).
+    if (!isVideo && !hasImage) {
+      emitRenderedImpressionOnce(decision);
     }
     if (initialCompleted) {
       void verifyAndGrantReward(decision);
@@ -146,23 +196,29 @@ export function AdsosRewardedModal(props: AdsosRewardedModalProps) {
           appActiveRef.current = nextState === 'active';
         })
       : null;
-    const id = setInterval(() => {
-      if (!activeEffectRef.current || !appActiveRef.current || mediaFailedRef.current || !mediaReadyRef.current) return;
-      setRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(id);
-          void verifyAndGrantReward(decision);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    // Video creatives wait for the real video player's onEnd callback; non-video cards use foreground-gated countdown.
+    const id = isVideo
+      ? null
+      : setInterval(() => {
+          if (!activeEffectRef.current || !appActiveRef.current || mediaFailedRef.current || !mediaReadyRef.current) return;
+          setRemaining((prev) => {
+            if (prev <= 1) {
+              if (id) clearInterval(id);
+              void verifyAndGrantReward(decision, 'reward_complete');
+              return 0;
+            }
+            return prev - 1;
+          });
+        }, 1000);
     return () => {
       activeEffectRef.current = false;
-      clearInterval(id);
+      if (id) clearInterval(id);
       sub?.remove?.();
+      if (config && !impressionSentRef.current && !mediaFailedRef.current) {
+        void releaseOnNoRender(config, decision, 'rewarded_closed_unrendered');
+      }
     };
-  }, [visible, decision?.requestId, durationSec, initialCompleted, config]);
+  }, [visible, decision?.requestId, durationSec, initialCompleted, config, hasRealVideoPlayer]);
 
   if (!visible || !decision) return null;
 
@@ -425,17 +481,36 @@ export function AdsosRewardedModal(props: AdsosRewardedModalProps) {
         ) : (
           <View>
             <View style={{ width: '100%', height: 210, backgroundColor: '#020617', justifyContent: 'center', alignItems: 'center', position: 'relative' }}>
-              {decision.imageUrl ? (
+              {hasVideoCreative && renderVideoPlayer ? (
+                renderVideoPlayer({
+                  videoUrl: String(decision.videoUrl || ''),
+                  muted,
+                  onLoad: () => {
+                    mediaReadyRef.current = true;
+                    emitRenderedImpressionOnce(decision);
+                  },
+                  onEnd: () => {
+                    if (!mediaReadyRef.current) {
+                      mediaReadyRef.current = true;
+                      emitRenderedImpressionOnce(decision);
+                    }
+                    void verifyAndGrantReward(decision, 'vast_complete');
+                  },
+                  onError: () => {
+                    failMediaAndRelease(decision, 'media_error');
+                  },
+                })
+              ) : decision.imageUrl ? (
                 <Image
                   source={{ uri: decision.imageUrl }}
                   style={{ width: '100%', height: 210 }}
                   resizeMode="contain"
-                  onLoad={() => { mediaReadyRef.current = true; }}
+                  onLoad={() => {
+                    mediaReadyRef.current = true;
+                    emitRenderedImpressionOnce(decision);
+                  }}
                   onError={() => {
-                    mediaFailedRef.current = true;
-                    mediaReadyRef.current = false;
-                    setRewardState('rejected');
-                    onRewardRejected?.(decision, 'media_error');
+                    failMediaAndRelease(decision, 'media_error');
                   }}
                 />
               ) : (

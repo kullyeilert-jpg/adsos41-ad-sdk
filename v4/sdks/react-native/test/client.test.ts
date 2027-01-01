@@ -661,3 +661,100 @@ test('React Native Wave 15: AdsosSecurityBridge adsos-enc-v1 P-256 & X25519 gold
     await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
+
+test('React Native R3 hardening: zero node:crypto import, 426 auto-fetch retry across protected routes, canonical click enums, VAST/VMAP consent, HTTPS, and fail-closed manifest', async () => {
+  // 1. security-bridge.ts MUST NOT import node:crypto (Metro/Hermes safe)
+  const bridgeSrc = fs.readFileSync(path.resolve(__dirname, '../src/security-bridge.ts'), 'utf8');
+  assert.ok(!bridgeSrc.includes('node:crypto'), 'security-bridge.ts must not reference node:crypto');
+
+  // 2. index.ts exports components cleanly (A5-D4-14)
+  const indexSrc = fs.readFileSync(path.resolve(__dirname, '../src/index.ts'), 'utf8');
+  assert.match(indexSrc, /AdsosBanner/);
+  assert.match(indexSrc, /AdsosNativeCard/);
+  assert.match(indexSrc, /AdsosInterstitialModal/);
+  assert.match(indexSrc, /AdsosRewardedModal/);
+
+  // 3. Canonical 5 Go clickNavigationMode enums
+  const baseDec = {
+    requestId: 'r_rn_enum', auctionId: 'a', campaignId: 'c', creativeId: 'cr',
+    billingModel: 'CPC', format: 'banner', width: 320, height: 50, kind: 'image',
+    clickId: 'clk_rn_e1',
+    clickRedirectUrl: 'https://ads.example/v1/click?rid=r_rn_enum',
+    resolvedLandingUrl: 'https://adv.example/landing',
+    trackers: { impression: '', viewability: '', click: '' },
+  };
+  assert.equal(resolveDualTrackClick({ ...baseDec, clickNavigationMode: 'redirect_only' as any })?.mode, 'redirect');
+  assert.equal(resolveDualTrackClick({ ...baseDec, clickNavigationMode: 'force_302_redirect' as any })?.mode, 'redirect');
+  assert.equal(resolveDualTrackClick({ ...baseDec, clickNavigationMode: 'direct_with_beacon' as any })?.mode, 'direct_async');
+  assert.equal(resolveDualTrackClick({ ...baseDec, clickNavigationMode: 'direct_resolved_url' as any })?.mode, 'direct_async');
+  assert.equal(resolveDualTrackClick({ ...baseDec, clickNavigationMode: 'dual_track_auto' as any })?.mode, 'redirect');
+
+  // 4. VAST & VMAP consent forwarding
+  const { buildVmapUrl } = await import('../src/index.ts');
+  const vastWithConsent = buildVastUrl(
+    { endpoint: 'https://ads.example' },
+    's1', 'z1', 'in_stream',
+    { region: 'GDPR', tcf: 'TCF_RN', gpp: 'GPP_RN', withdrawn: true, denied: true },
+  );
+  assert.match(vastWithConsent, /tcf=TCF_RN/);
+  assert.match(vastWithConsent, /gpp=GPP_RN/);
+  assert.match(vastWithConsent, /consent_withdrawn=1/);
+  assert.match(vastWithConsent, /consent_denied=1/);
+  const vmapWithConsent = buildVmapUrl(
+    { endpoint: 'https://ads.example' },
+    's1', 'z1',
+    { region: 'CCPA', ccpa: '1YNN', gpc: true, gpp: 'GPP_VMAP' },
+  );
+  assert.match(vmapWithConsent, /\/v1\/vmap\?/);
+  assert.match(vmapWithConsent, /gpp=GPP_VMAP/);
+  assert.match(vmapWithConsent, /gpc=1/);
+
+  // 5. HTTPS enforcement rejects non-loopback http://
+  await assert.rejects(
+    () => requestAd({ endpoint: 'http://remote.example', fetchImpl: fetch }, { siteId: 's1', zoneId: 'z1', device: { type: 'mobile' }, consent: { region: 'NONE' } }),
+    /https:\/\//i,
+  );
+
+  // 6. HTTP 426 auto-fetch-crypto-config + single bounded encrypted retry on /v1/reservations/release
+  let relCalls = 0;
+  let cfgCalls = 0;
+  const relContentTypes: string[] = [];
+  const mockFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = String(url);
+    if (u.endsWith('/v1/sdk/config')) {
+      cfgCalls++;
+      return new Response(JSON.stringify({
+        ok: true,
+        app_crypto: {
+          version: 1,
+          active_kid: 'ak_426_test',
+          mode: 'strict',
+          keys: [{
+            kid: 'ak_426_test',
+            alg: 'P256-HKDF-SHA256-AES256GCM',
+            pub: 'BCOTDVVR7h2evif0ZW73xdbjfG42rEYiAjs1h4sYmWrsdCqrMvJ7Pa3GlsWY1BLSUnC2Js-WHVcZ3Kg2uGmJHCQ',
+            expires_at: '2099-01-01T00:00:00Z',
+          }],
+        },
+      }), { status: 200 });
+    }
+    if (u.endsWith('/v1/reservations/release')) {
+      relCalls++;
+      const hdrs = (init?.headers || {}) as Record<string, string>;
+      relContentTypes.push(hdrs['Content-Type'] || '');
+      if (relCalls === 1) return new Response(JSON.stringify({ error: 'encryption_required' }), { status: 426 });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  }) as typeof fetch;
+  const status = await releaseOnNoRender(
+    { endpoint: 'https://ads.example', fetchImpl: mockFetch },
+    { ...baseDec, trackers: { impression: 'https://ads.example/i?rid=r_rn_426&exp=9&sig=s', viewability: '', click: '' } },
+    'no_render',
+  );
+  assert.equal(status, 200);
+  assert.equal(cfgCalls, 1);
+  assert.equal(relCalls, 2);
+  assert.equal(relContentTypes[0], 'application/json');
+  assert.equal(relContentTypes[1], 'application/vnd.adsos.enc.v1+json');
+});

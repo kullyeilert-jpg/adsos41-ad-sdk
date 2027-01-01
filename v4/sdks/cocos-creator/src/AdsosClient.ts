@@ -402,6 +402,7 @@ export interface CocosClientConfig {
   eventsOrigin?: string;
   events_origin?: string;
   eventsBatchUrl?: string;
+  allowInsecureHttp?: boolean;
   sdkConfig?: SdkConfigResponse | null;
   brandId?: string;
   appId?: string;
@@ -411,6 +412,60 @@ export interface CocosClientConfig {
   fetchImpl?: typeof fetch;
   requestIdPrefix?: string;
   now?: () => number;
+}
+
+const MAX_COCOS_CACHE_ENTRIES = 512;
+
+function setBoundedMap<K, V>(map: Map<K, V>, key: K, val: V): void {
+  if (!map.has(key) && map.size >= MAX_COCOS_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, val);
+}
+
+function addBoundedSet<T>(set: Set<T>, key: T): void {
+  if (!set.has(key) && set.size >= MAX_COCOS_CACHE_ENTRIES) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+  set.add(key);
+}
+
+export function isLoopbackHost(host: string): boolean {
+  let h = String(host || '').trim().toLowerCase();
+  if (h.startsWith('[') && h.endsWith(']') && h.length > 2) h = h.slice(1, -1);
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1';
+}
+
+export function isSecurePlatformUrl(rawUrl: string): boolean {
+  const s = String(rawUrl || '').trim();
+  if (!s || /[\u0000-\u001F\u007F]/.test(s)) return false;
+  try {
+    const u = new URL(s);
+    if (u.username || u.password || !u.hostname) return false;
+    if (u.protocol === 'https:') return true;
+    if (u.protocol === 'http:') return isLoopbackHost(u.hostname);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function validateSpkiPins(pins?: string[] | null): boolean {
+  if (!pins || pins.length === 0) return true;
+  for (const raw of pins) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) continue;
+    const b64 = trimmed.toLowerCase().startsWith('sha256/')
+      ? trimmed.slice('sha256/'.length).trim()
+      : trimmed;
+    if (!b64) return false;
+    const clean = b64.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    if (!/^[A-Za-z0-9+/]+$/.test(clean) || clean.length % 4 === 1) return false;
+    if (Math.floor((clean.length * 3) / 4) !== 32) return false;
+  }
+  return true;
 }
 
 export function buildCanonicalAppCryptoManifest(config: AppCryptoConfig): string {
@@ -465,7 +520,7 @@ export async function collectPlatformIntegrity(opts?: {
   return null;
 }
 
-function normalizeEventsBatchTarget(raw: string | undefined, fallbackEndpoint: string): string {
+function normalizeEventsBatchTarget(raw: string | undefined, fallbackEndpoint: string, allowInsecureHttp?: boolean): string {
   const val = String(raw || '').trim();
   if (!val || /[\u0000-\u001F\u007F]/.test(val)) return '';
   const base = String(fallbackEndpoint || '').replace(/\/+$/, '');
@@ -474,6 +529,7 @@ function normalizeEventsBatchTarget(raw: string | undefined, fallbackEndpoint: s
     if (/\/v1\/events\/batch(?:[/?#]|$)/i.test(val)) return `${base}${val}`;
     return `${base}${val.replace(/\/+$/, '')}/v1/events/batch`;
   }
+  if (!allowInsecureHttp && !isSecurePlatformUrl(val)) return '';
   if (!/^https?:\/\//i.test(val)) return '';
   const noHash = val.split('#')[0];
   const pathPart = noHash.split('?')[0].replace(/\/+$/, '');
@@ -485,17 +541,18 @@ export function resolveEventsBatchUrl(
   endpoint: string,
   eventsOrigin?: string,
   sdkConfig?: SdkConfigResponse | null,
+  allowInsecureHttp?: boolean,
 ): string {
   const base = String(endpoint || '').replace(/\/+$/, '');
   if (eventsOrigin) {
-    const normExplicit = normalizeEventsBatchTarget(eventsOrigin, base);
+    const normExplicit = normalizeEventsBatchTarget(eventsOrigin, base, allowInsecureHttp);
     if (normExplicit) return normExplicit;
   }
   if (sdkConfig && typeof sdkConfig === 'object') {
     const epMap = sdkConfig.endpoints && typeof sdkConfig.endpoints === 'object' ? sdkConfig.endpoints : null;
     const fromCfg = (epMap && (epMap.events_batch || epMap.eventsBatch)) || sdkConfig.events_origin || sdkConfig.eventsOrigin || '';
     if (fromCfg) {
-      const normCfg = normalizeEventsBatchTarget(fromCfg, base);
+      const normCfg = normalizeEventsBatchTarget(fromCfg, base, allowInsecureHttp);
       if (normCfg) return normCfg;
     }
   }
@@ -614,7 +671,7 @@ export function recordCreativeClickHide(decision?: Decision | null, nowMs?: numb
   const sec = Number(decision.hideAfterClickSec ?? decision.hide_after_click_sec ?? 0);
   const key = cocosCreativeHideKey(decision);
   if (!key || !Number.isFinite(sec) || sec <= 0) return false;
-  cocosHiddenCreativeExpiry.set(key, (typeof nowMs === 'number' ? nowMs : Date.now()) + Math.floor(sec) * 1000);
+  setBoundedMap(cocosHiddenCreativeExpiry, key, (typeof nowMs === 'number' ? nowMs : Date.now()) + Math.floor(sec) * 1000);
   return true;
 }
 
@@ -803,8 +860,11 @@ export function resolveDualTrackClick(decision: Decision): DualTrackClickResolut
   const landing = String(decision.resolvedLandingUrl || decision.resolved_landing_url || decision.landingUrl || '').trim();
   const redirectUrl = String(decision.clickRedirectUrl || decision.click_redirect_url || '').trim();
   const isHttpLanding = landing.startsWith('https://') || landing.startsWith('http://');
-  if (mode === 'redirect' || (!mode && !deepLink && redirectUrl && isHttpLanding)) {
-    if (redirectUrl.startsWith('https://') || redirectUrl.startsWith('http://')) {
+  const forceRedirect = mode === 'redirect_only' || mode === 'force_302_redirect' || mode === 'redirect';
+  const forceDirect = mode === 'direct_with_beacon' || mode === 'direct_resolved_url' || mode === 'direct_async';
+  const autoMode = !mode || mode === 'dual_track_auto';
+  if (forceRedirect || (!forceDirect && autoMode && !deepLink && redirectUrl && isHttpLanding)) {
+    if (isSecurePlatformUrl(redirectUrl)) {
       return { mode: 'redirect', url: redirectUrl, shouldPostAsyncClick: false, clickId };
     }
   }
@@ -821,6 +881,7 @@ export function resolveDualTrackClick(decision: Decision): DualTrackClickResolut
 export class AdsosClient {
   readonly endpoint: string;
   readonly eventsOrigin: string;
+  readonly allowInsecureHttp: boolean;
   readonly brandId: string;
   readonly appId: string;
   readonly sdkVer: string;
@@ -831,6 +892,7 @@ export class AdsosClient {
   readonly now: () => number;
   private sdkConfig: SdkConfigResponse | null;
   private appCryptoConfig: AppCryptoConfig | null = null;
+  private clockOffsetMs = 0;
   private readonly claimedRewardRequests = new Set<string>();
   private readonly rewardClaimInFlight = new Map<string, Promise<{
     status: number;
@@ -843,6 +905,10 @@ export class AdsosClient {
 
   constructor(cfg: CocosClientConfig) {
     this.endpoint = cfg.endpoint.replace(/\/$/, '');
+    this.allowInsecureHttp = Boolean(cfg.allowInsecureHttp);
+    if (!this.allowInsecureHttp && !isSecurePlatformUrl(this.endpoint)) {
+      throw new Error(`AdsOS Cocos endpoint requires https:// (loopback http:// allowed only for localhost tests): ${cfg.endpoint}`);
+    }
     this.eventsOrigin = String(cfg.eventsBatchUrl || cfg.eventsOrigin || cfg.events_origin || '').trim();
     this.sdkConfig = cfg.sdkConfig && typeof cfg.sdkConfig === 'object' ? cfg.sdkConfig : null;
     this.appCryptoConfig = this.sdkConfig?.app_crypto ?? null;
@@ -860,12 +926,21 @@ export class AdsosClient {
     return this.appCryptoConfig;
   }
 
-  setAppCryptoConfig(config: AppCryptoConfig | null): void {
+  setAppCryptoConfig(config: AppCryptoConfig | null): boolean {
+    if (!config) {
+      this.appCryptoConfig = null;
+      return true;
+    }
+    if (!validateSpkiPins(config.spki_pins_sha256)) {
+      this.appCryptoConfig = null;
+      return false;
+    }
     this.appCryptoConfig = config;
+    return true;
   }
 
   getEventsBatchUrl(): string {
-    return resolveEventsBatchUrl(this.endpoint, this.eventsOrigin, this.sdkConfig);
+    return resolveEventsBatchUrl(this.endpoint, this.eventsOrigin, this.sdkConfig, this.allowInsecureHttp);
   }
 
   async fetchConfig(): Promise<{ status: number; body: SdkConfigResponse | null }> {
@@ -875,19 +950,120 @@ export class AdsosClient {
     });
     const body = (await resp.json().catch(() => null)) as SdkConfigResponse | null;
     if (resp.status >= 200 && resp.status < 300 && body && typeof body === 'object') {
-      this.sdkConfig = body;
       if (body.app_crypto && typeof body.app_crypto === 'object') {
+        if (!validateSpkiPins(body.app_crypto.spki_pins_sha256)) {
+          this.appCryptoConfig = null;
+          throw new Error('AdsOS app_crypto invalid spki_pins_sha256 (fail-closed)');
+        }
         if (this.cryptoEnvelopeHook?.verifyManifest) {
           const valid = await this.cryptoEnvelopeHook.verifyManifest(body.app_crypto);
-          this.appCryptoConfig = valid ? body.app_crypto : null;
-        } else {
-          this.appCryptoConfig = body.app_crypto;
+          if (!valid) {
+            this.appCryptoConfig = null;
+            throw new Error('AdsOS app_crypto key manifest signature verification failed (fail-closed)');
+          }
         }
+        this.appCryptoConfig = body.app_crypto;
       } else {
         this.appCryptoConfig = null;
       }
+      this.sdkConfig = body;
     }
     return { status: resp.status, body };
+  }
+
+  private async postProtectedJson(
+    url: string,
+    httpPath: string,
+    payload: Record<string, unknown>,
+    opts?: { brandId?: string; appId?: string; zoneId?: string; extraHeaders?: Record<string, string>; allowRetry?: boolean },
+  ): Promise<{ status: number; headers: Headers | null; body: Record<string, unknown> | null; rawText: string }> {
+    const brand = this.resolveBrand(opts?.brandId);
+    const effectiveAppId = String(opts?.appId || this.appId || '').trim();
+    const zoneId = String(opts?.zoneId || '').trim();
+    const allowRetry = opts?.allowRetry !== false;
+    const headers = Object.assign(this.buildHeaders(brand), opts?.extraHeaders || {});
+    let wireBody = JSON.stringify(payload);
+    let cryptoSession: unknown = undefined;
+    const encMode = String(this.appCryptoConfig?.mode || 'off').trim().toLowerCase();
+    const encActive = Boolean(this.appCryptoConfig && encMode !== 'off');
+
+    if (encActive) {
+      if (!this.cryptoEnvelopeHook?.sealRequest) {
+        if (encMode === 'strict') {
+          throw new Error('AdsOS app_crypto strict mode enabled but cryptoEnvelopeHook.sealRequest is unavailable (fail-closed)');
+        }
+      } else {
+        const sealed = await this.cryptoEnvelopeHook.sealRequest({
+          plaintext: wireBody,
+          config: this.appCryptoConfig!,
+          brandId: brand,
+          appId: effectiveAppId,
+          zoneId,
+          sdkVer: this.sdkVer,
+          httpMethod: 'POST',
+          httpPath,
+          tsMs: this.now() + this.clockOffsetMs,
+        });
+        if (sealed?.envelopeJson) {
+          wireBody = sealed.envelopeJson;
+          cryptoSession = sealed.session;
+          headers['Content-Type'] = 'application/vnd.adsos.enc.v1+json';
+          headers['Accept'] = 'application/vnd.adsos.enc.v1+json';
+        }
+      }
+    }
+
+    const resp = await this.fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body: wireBody,
+    });
+    const status = resp.status;
+    if (status === 204) {
+      return { status, headers: resp.headers ?? null, body: null, rawText: '' };
+    }
+    const respCt = (resp.headers?.get?.('content-type') || '').toLowerCase();
+    const serverTimeHdr = resp.headers?.get?.('X-AdsOS-Server-Time-Ms') || '';
+    const rawText = typeof resp.text === 'function' ? await resp.text() : JSON.stringify(await resp.json().catch(() => null));
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+    } catch {
+      parsed = null;
+    }
+
+    if (allowRetry && status === 426) {
+      const fetched = await this.fetchConfig().catch(() => null);
+      if (fetched && this.appCryptoConfig && String(this.appCryptoConfig.mode || 'off').toLowerCase() !== 'off' && this.cryptoEnvelopeHook?.sealRequest) {
+        return this.postProtectedJson(url, httpPath, payload, { ...opts, allowRetry: false });
+      }
+    }
+    if (cryptoSession !== undefined && allowRetry && status === 401 && serverTimeHdr) {
+      const srvMs = Number(serverTimeHdr.trim());
+      if (parsed?.error === 'app_crypto_clock_skew' && Number.isFinite(srvMs)) {
+        this.clockOffsetMs = srvMs - this.now();
+        return this.postProtectedJson(url, httpPath, payload, { ...opts, allowRetry: false });
+      }
+    }
+    if (cryptoSession !== undefined && allowRetry && status === 409 && parsed?.error === 'app_crypto_key_expired') {
+      await this.fetchConfig().catch(() => null);
+      return this.postProtectedJson(url, httpPath, payload, { ...opts, allowRetry: false });
+    }
+
+    if (cryptoSession !== undefined && respCt.includes('application/vnd.adsos.enc.v1+json') && this.cryptoEnvelopeHook?.openResponse) {
+      const opened = await this.cryptoEnvelopeHook.openResponse({
+        envelopeJson: rawText,
+        session: cryptoSession,
+        httpStatus: status,
+      });
+      return {
+        status,
+        headers: resp.headers ?? null,
+        body: opened ? (JSON.parse(opened) as Record<string, unknown>) : null,
+        rawText: opened || '',
+      };
+    }
+    return { status, headers: resp.headers ?? null, body: parsed, rawText };
   }
 
   private resolveBrand(override?: string): string {
@@ -936,62 +1112,23 @@ export class AdsosClient {
     if (effectiveAppId) payload.app_id = effectiveAppId;
     if (mobileSignals) payload.mobile_signals = mobileSignals;
 
-    let wireBody = JSON.stringify(payload);
-    let cryptoSession: unknown = undefined;
-    const encActive = this.appCryptoConfig && String(this.appCryptoConfig.mode || 'off').toLowerCase() !== 'off';
-    if (encActive && this.cryptoEnvelopeHook?.sealRequest) {
-      const sealed = await this.cryptoEnvelopeHook.sealRequest({
-        plaintext: wireBody,
-        config: this.appCryptoConfig!,
-        brandId: brand,
-        appId: effectiveAppId,
-        zoneId: input.zoneId,
-        sdkVer: this.sdkVer,
-        httpMethod: 'POST',
-        httpPath: '/v1/ad/request',
-        tsMs: nowMs,
-      });
-      if (sealed?.envelopeJson) {
-        wireBody = sealed.envelopeJson;
-        cryptoSession = sealed.session;
-        headers['Content-Type'] = 'application/vnd.adsos.enc.v1+json';
-        headers['Accept'] = 'application/vnd.adsos.enc.v1+json';
-      }
-    }
-    const resp = await this.fetchImpl(`${this.endpoint}/v1/ad/request`, {
-      method: 'POST',
-      headers,
-      body: wireBody,
+    const resp = await this.postProtectedJson(`${this.endpoint}/v1/ad/request`, '/v1/ad/request', payload, {
+      brandId: brand,
+      appId: effectiveAppId,
+      zoneId: input.zoneId,
+      extraHeaders: { 'Cache-Control': 'no-store' },
     });
     if (resp.status === 204) {
-      return { filled: false, noFillReason: coarsenNoFillReason(resp.headers.get('X-AdsOS-No-Fill-Reason')) };
+      return { filled: false, noFillReason: coarsenNoFillReason(resp.headers?.get?.('X-AdsOS-No-Fill-Reason')) };
     }
     if (resp.status !== 200) throw new Error(`ad request failed: HTTP ${resp.status}`);
-    const respCt = (resp.headers?.get?.('content-type') || '').toLowerCase();
-    let parsed: {
+    const parsed = (resp.body || {}) as {
       fill?: boolean;
       passback?: boolean;
       passback_html?: string;
       reason?: string;
       decision?: Decision;
     };
-    if (cryptoSession !== undefined && respCt.includes('application/vnd.adsos.enc.v1+json') && this.cryptoEnvelopeHook?.openResponse) {
-      const rawText = await resp.text();
-      const opened = await this.cryptoEnvelopeHook.openResponse({
-        envelopeJson: rawText,
-        session: cryptoSession,
-        httpStatus: resp.status,
-      });
-      parsed = JSON.parse(opened || '{}');
-    } else {
-      parsed = (await resp.json()) as {
-        fill?: boolean;
-        passback?: boolean;
-        passback_html?: string;
-        reason?: string;
-        decision?: Decision;
-      };
-    }
     const rawPb = parsed.passback_html || parsed.decision?.passbackHtml || parsed.decision?.passback_html || '';
     const isPassback = Boolean(parsed.passback || parsed.decision?.passback || (parsed.fill === false && rawPb));
     if (isPassback) {
@@ -1020,7 +1157,7 @@ export class AdsosClient {
     const sig = String(first.view_anchor_sig || '');
     const firstAt = String(first.first_viewable_at || '');
     if (sig) {
-      this.anchorByRequest.set(requestId, { viewAnchorSig: sig, firstViewableAt: firstAt });
+      setBoundedMap(this.anchorByRequest, requestId, { viewAnchorSig: sig, firstViewableAt: firstAt });
     }
   }
 
@@ -1029,17 +1166,12 @@ export class AdsosClient {
     const proof = parseTrackerProof(decision.trackers.impression);
     const seedToken = String(decision.viewAnchorToken || decision.view_anchor_token || '');
     if (seedToken && !this.anchorByRequest.has(decision.requestId)) {
-      this.anchorByRequest.set(decision.requestId, { viewAnchorSig: seedToken, firstViewableAt: '' });
+      setBoundedMap(this.anchorByRequest, decision.requestId, { viewAnchorSig: seedToken, firstViewableAt: '' });
     }
-    const resp = await this.fetchImpl(this.getEventsBatchUrl(), {
-      method: 'POST',
-      headers: this.buildHeaders(),
-      body: JSON.stringify({
-        events: [{ request_id: proof.rid, event_type: 'impression', exp: proof.exp, sig: proof.sig, rendered }],
-      }),
+    const resp = await this.postProtectedJson(this.getEventsBatchUrl(), '/v1/events/batch', {
+      events: [{ request_id: proof.rid, event_type: 'impression', exp: proof.exp, sig: proof.sig, rendered }],
     });
-    const body = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-    this.captureAnchorFromBatch(decision.requestId, body);
+    this.captureAnchorFromBatch(decision.requestId, resp.body);
     return resp.status;
   }
 
@@ -1070,13 +1202,8 @@ export class AdsosClient {
     };
     if (viewAnchorSig) ev.view_anchor_sig = viewAnchorSig;
     if (firstViewableAt) ev.first_viewable_at = firstViewableAt;
-    const resp = await this.fetchImpl(this.getEventsBatchUrl(), {
-      method: 'POST',
-      headers: this.buildHeaders(),
-      body: JSON.stringify({ events: [ev] }),
-    });
-    const body = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-    this.captureAnchorFromBatch(decision.requestId, body);
+    const resp = await this.postProtectedJson(this.getEventsBatchUrl(), '/v1/events/batch', { events: [ev] });
+    this.captureAnchorFromBatch(decision.requestId, resp.body);
     return resp.status;
   }
 
@@ -1112,23 +1239,19 @@ export class AdsosClient {
     }
 
     const runClaim = (async () => {
-      const resp = await this.fetchImpl(this.getEventsBatchUrl(), {
-        method: 'POST',
-        headers: this.buildHeaders(),
-        body: JSON.stringify({
-          events: [{
-            request_id: proof.rid,
-            event_type: eventType,
-            exp: proof.exp,
-            sig: proof.sig,
-            publisher_type: 'in_game',
-            completion_pct_bps: completionPctBps,
-            visible_ratio_bps: 10000,
-            page_visible: true,
-          }],
-        }),
+      const resp = await this.postProtectedJson(this.getEventsBatchUrl(), '/v1/events/batch', {
+        events: [{
+          request_id: proof.rid,
+          event_type: eventType,
+          exp: proof.exp,
+          sig: proof.sig,
+          publisher_type: 'in_game',
+          completion_pct_bps: completionPctBps,
+          visible_ratio_bps: 10000,
+          page_visible: true,
+        }],
       });
-      const body = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+      const body = resp.body;
       const results = body && Array.isArray(body.results) ? body.results : [];
       const first = (results[0] && typeof results[0] === 'object' ? results[0] : body) as Record<string, unknown> | null;
       const rewardStatus = String(first?.reward_status || body?.reward_status || '').trim().toLowerCase();
@@ -1150,7 +1273,7 @@ export class AdsosClient {
         (!isBillingReplay && !strictVerify && explicitClaim === undefined && httpOk)
       );
       if (reqKey && rewardClaimed) {
-        this.claimedRewardRequests.add(reqKey);
+        addBoundedSet(this.claimedRewardRequests, reqKey);
       }
       const effectiveRewardStatus = rewardStatus || (isRewardReplay || (isBillingReplay && !freshRewardClaim) ? 'replay' : '');
       return { status: resp.status, ok: httpOk && !rejected, rewardClaimed, rewardStatus: effectiveRewardStatus, rewardId, body };
@@ -1190,11 +1313,7 @@ export class AdsosClient {
       page_visible: opts?.pageVisible ?? true,
     };
     if (clickId) ev.event_id = clickId;
-    const resp = await this.fetchImpl(this.getEventsBatchUrl(), {
-      method: 'POST',
-      headers: this.buildHeaders(),
-      body: JSON.stringify({ events: [ev] }),
-    });
+    const resp = await this.postProtectedJson(this.getEventsBatchUrl(), '/v1/events/batch', { events: [ev] });
     return resp.status;
   }
 
@@ -1203,19 +1322,20 @@ export class AdsosClient {
     publisherId: string;
     appId: string;
     keyId?: string;
-  }): Promise<{ status: number; nonceId: string; body: Record<string, unknown> | null }> {
-    const resp = await this.fetchImpl(`${this.endpoint}/v1/attestation/challenge`, {
-      method: 'POST',
-      headers: this.buildHeaders(),
-      body: JSON.stringify({
+  }): Promise<{ status: number; nonceId: string; challenge: string; body: Record<string, unknown> | null }> {
+    const resp = await this.postProtectedJson(
+      `${this.endpoint}/v1/attestation/challenge`,
+      '/v1/attestation/challenge',
+      {
         platform: input.platform || 'in_game',
         publisher_id: input.publisherId,
         app_id: input.appId,
         ...(input.keyId ? { key_id: input.keyId } : {}),
-      }),
-    });
-    const body = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-    return { status: resp.status, nonceId: String(body?.nonce_id || ''), body };
+      },
+      { appId: input.appId },
+    );
+    const body = resp.body;
+    return { status: resp.status, nonceId: String(body?.nonce_id || ''), challenge: String(body?.challenge || ''), body };
   }
 
   async verifyAttestation(input: {
@@ -1228,10 +1348,10 @@ export class AdsosClient {
     keyId?: string;
   }): Promise<{ status: number; body: Record<string, unknown> | null; attestation: DeviceAttestation }> {
     const plat = input.platform || 'in_game';
-    const resp = await this.fetchImpl(`${this.endpoint}/v1/attestation/verify`, {
-      method: 'POST',
-      headers: this.buildHeaders(),
-      body: JSON.stringify({
+    const resp = await this.postProtectedJson(
+      `${this.endpoint}/v1/attestation/verify`,
+      '/v1/attestation/verify',
+      {
         platform: plat,
         publisher_id: input.publisherId,
         app_id: input.appId,
@@ -1239,9 +1359,10 @@ export class AdsosClient {
         token: input.token,
         ...(typeof input.counter === 'number' ? { counter: input.counter } : {}),
         ...(input.keyId ? { key_id: input.keyId } : {}),
-      }),
-    });
-    const body = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+      },
+      { appId: input.appId },
+    );
+    const body = resp.body;
     const kind: DeviceAttestation['kind'] = plat === 'ios' || plat === 'apple_app_attest' ? 'app_attest' : 'play_integrity';
     return {
       status: resp.status,
@@ -1338,23 +1459,53 @@ export class AdsosClient {
   async releaseOnNoRender(decision: Decision, reason = 'no_render'): Promise<number> {
     if (decision.passback) return 204;
     const proof = parseTrackerProof(decision.trackers.impression);
-    const resp = await this.fetchImpl(`${this.endpoint}/v1/reservations/release`, {
-      method: 'POST',
-      headers: this.buildHeaders(),
-      body: JSON.stringify({ request_id: proof.rid, exp: proof.exp, sig: proof.sig, reason }),
-    });
+    const resp = await this.postProtectedJson(
+      `${this.endpoint}/v1/reservations/release`,
+      '/v1/reservations/release',
+      { request_id: proof.rid, exp: proof.exp, sig: proof.sig, reason },
+    );
     return resp.status;
   }
 
-  buildVastUrl(siteId: string, zoneId: string, placement = 'rewarded', extra?: Record<string, string>): string {
+  private appendConsentParams(u: URL, consent?: ConsentSignal | null): void {
+    if (!consent || typeof consent !== 'object') return;
+    if (consent.region && consent.region !== 'NONE') u.searchParams.set('consent_region', String(consent.region));
+    if (consent.tcf) u.searchParams.set('tcf', String(consent.tcf));
+    if (consent.gpp) u.searchParams.set('gpp', String(consent.gpp));
+    const gppSid = consent.gppSid;
+    if (Array.isArray(gppSid) && gppSid.length > 0) u.searchParams.set('gpp_sid', gppSid.join(','));
+    else if (typeof gppSid === 'string' && gppSid) u.searchParams.set('gpp_sid', gppSid);
+    if (consent.ccpa) u.searchParams.set('ccpa', String(consent.ccpa));
+    if (consent.gpc) u.searchParams.set('gpc', '1');
+    if (consent.withdrawn) u.searchParams.set('consent_withdrawn', '1');
+    if (consent.denied) u.searchParams.set('consent_denied', '1');
+  }
+
+  buildVastUrl(
+    siteId: string,
+    zoneId: string,
+    placement = 'rewarded',
+    extra?: Record<string, string>,
+    consent?: ConsentSignal | null,
+  ): string {
     const u = new URL(`${this.endpoint}/v1/vast`);
     u.searchParams.set('site', siteId);
     u.searchParams.set('zone', zoneId);
     u.searchParams.set('placement', placement);
     if (this.brandId) u.searchParams.set('brand_id', this.brandId);
+    this.appendConsentParams(u, consent);
     if (extra) {
       for (const [k, v] of Object.entries(extra)) u.searchParams.set(k, v);
     }
+    return u.toString();
+  }
+
+  buildVmapUrl(siteId: string, zoneId: string, consent?: ConsentSignal | null): string {
+    const u = new URL(`${this.endpoint}/v1/vmap`);
+    u.searchParams.set('site', siteId);
+    u.searchParams.set('zone', zoneId);
+    if (this.brandId) u.searchParams.set('brand_id', this.brandId);
+    this.appendConsentParams(u, consent);
     return u.toString();
   }
 }

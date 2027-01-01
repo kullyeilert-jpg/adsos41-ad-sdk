@@ -75,6 +75,9 @@ class Adsos4ProxyController extends ControllerBase {
     if (!$antiAdblock || $origin === '' || $defaultCt === NULL) {
       return new Response('{"ok":false,"error":"forbidden_proxy_path"}', 403, ['Content-Type' => 'application/json']);
     }
+    if (!\adsos4_publisher_is_valid_https_origin($origin)) {
+      return new Response('{"ok":false,"error":"insecure_display_origin"}', 403, ['Content-Type' => 'application/json']);
+    }
     if ($method === 'OPTIONS') {
       return new Response('', 204);
     }
@@ -108,15 +111,24 @@ class Adsos4ProxyController extends ControllerBase {
       $headers['X-AdsOS-Proxy-Signature'] = hash_hmac('sha256', $canonical, $signingKey);
     }
 
-    $client = \Drupal::httpClient();
-    $resp = $client->request($method, $origin . $requestUri, [
-      'verify' => TRUE,
-      'timeout' => 5.0,
-      'headers' => $headers,
-      'body' => $method === 'POST' ? (string) $request->getContent() : NULL,
-    ]);
-    $ct = $resp->getHeaderLine('Content-Type') ?: $defaultCt;
-    return new Response((string) $resp->getBody(), $resp->getStatusCode(), ['Content-Type' => $ct]);
+    try {
+      $client = \Drupal::httpClient();
+      $resp = $client->request($method, $origin . $requestUri, [
+        'verify' => TRUE,
+        'http_errors' => FALSE,
+        'timeout' => 5.0,
+        'headers' => $headers,
+        'body' => $method === 'POST' ? (string) $request->getContent() : NULL,
+      ]);
+      $statusCode = (int) $resp->getStatusCode();
+      if ($statusCode <= 0) {
+        return new Response('{"ok":false,"error":"upstream_proxy_failed"}', 502, ['Content-Type' => 'application/json']);
+      }
+      $ct = $resp->getHeaderLine('Content-Type') ?: $defaultCt;
+      return new Response((string) $resp->getBody(), $statusCode, ['Content-Type' => $ct]);
+    } catch (\Throwable $e) {
+      return new Response('{"ok":false,"error":"upstream_proxy_failed"}', 502, ['Content-Type' => 'application/json']);
+    }
   }
 
   public function adsTxt(): Response {

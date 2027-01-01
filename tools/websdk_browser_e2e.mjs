@@ -928,6 +928,7 @@ function parseArgs(argv) {
     liveBlockedPublisherUrl: '',
     commercialMaterialsDir: '',
     headedXvfb: false,
+    strict2x: false,
     screenshotsDir: '',
     videosDir: '',
     summaryOut: 'live-e2e-summary.json',
@@ -953,6 +954,7 @@ function parseArgs(argv) {
     else if (a === '--live-blocked-publisher-url' && argv[i + 1]) out.liveBlockedPublisherUrl = argv[++i].trim();
     else if (a === '--commercial-materials-dir' && argv[i + 1]) out.commercialMaterialsDir = argv[++i].trim();
     else if (a === '--headed-xvfb') out.headedXvfb = true;
+    else if (a === '--strict-2x') out.strict2x = true;
     else if (a === '--screenshots-dir' && argv[i + 1]) out.screenshotsDir = argv[++i].trim();
     else if (a === '--videos-dir' && argv[i + 1]) out.videosDir = argv[++i].trim();
     else if (a === '--summary-out' && argv[i + 1]) out.summaryOut = argv[++i].trim();
@@ -967,6 +969,62 @@ function parseArgs(argv) {
   }
   if (!out.vastZoneId) out.vastZoneId = out.zoneId;
   return out;
+}
+
+/**
+ * D-02 Part 2 diagnostic probe: empirically distinguish Windows Chrome `headless-new`
+ * srcdoc/OOPIF 1/deviceScaleFactor engine bug from adsos.js responsive scaling.
+ * - Healthy engines (Linux/macOS Chromium/WebKit/Firefox, Windows Chromium headless-shell,
+ *   patched Chrome/Edge): sandboxed 300x250 srcdoc iframe reports innerWidth === 300 at DPR=2.
+ * - Buggy Windows Chrome `--channel chrome` headless-new: reports innerWidth ~150 (300 / DPR).
+ * Strict 2x desktop / 3x mobile checks stay enabled on ALL platforms whenever the probe passes
+ * (and unconditionally when `--strict-2x` is set).
+ */
+async function probeSrcdocDprIntegrity(browser, args) {
+  const probeCtx = await browser.newContext({
+    viewport: { width: 800, height: 600 },
+    deviceScaleFactor: 2,
+  });
+  try {
+    const page = await probeCtx.newPage();
+    await page.setContent(`<!doctype html><html><body style="margin:0;padding:0">
+      <script>window.__dprProbe=null;window.addEventListener('message',function(e){if(e&&e.data&&e.data.__adsosDprProbe)window.__dprProbe=e.data;});</script>
+      <iframe width="300" height="250" sandbox="allow-scripts" style="border:0;display:block;width:300px;height:250px"
+        srcdoc="<!doctype html><html><head><style>html,body{margin:0;padding:0;width:100%;height:100%}</style></head><body><script>parent.postMessage({__adsosDprProbe:true,innerWidth:window.innerWidth,innerHeight:window.innerHeight,dpr:window.devicePixelRatio,bodyWidth:document.body.getBoundingClientRect().width}, '*');</script></body></html>"></iframe>
+    </body></html>`);
+    await page.waitForFunction(() => window.__dprProbe !== null, { timeout: 5000 });
+    const res = await page.evaluate(() => ({
+      platform: navigator.platform || '',
+      userAgent: navigator.userAgent || '',
+      hostDpr: window.devicePixelRatio,
+      child: window.__dprProbe,
+    }));
+    const observedW = Number(res.child && res.child.innerWidth) || 0;
+    const engineBug = observedW > 0 && observedW < 290;
+    return {
+      probed: true,
+      platform: process.platform,
+      browser: args.browser,
+      channel: args.channel || '',
+      host_dpr: res.hostDpr,
+      expected_srcdoc_inner_width: 300,
+      observed_srcdoc_inner_width: observedW,
+      observed_srcdoc_dpr: Number(res.child && res.child.dpr) || 0,
+      engine_srcdoc_dpr_bug: engineBug,
+      user_agent: String(res.userAgent || '').slice(0, 160),
+    };
+  } catch (err) {
+    return {
+      probed: false,
+      platform: process.platform,
+      browser: args.browser,
+      channel: args.channel || '',
+      engine_srcdoc_dpr_bug: false,
+      error: String(err && err.message ? err.message : err),
+    };
+  } finally {
+    await probeCtx.close().catch(() => {});
+  }
 }
 
 function browserLaunchOptions(args) {
@@ -3596,10 +3654,26 @@ async function runLiveClusterMode(args, pw) {
     const videoDir = args.videosDir;
     if (shotDir) fs.mkdirSync(shotDir, { recursive: true });
     if (videoDir) fs.mkdirSync(videoDir, { recursive: true });
-    // Windows Chrome (--channel chrome headless-new) scales srcdoc/OOPIF inner iframe viewports by 1/deviceScaleFactor when DPR > 1.
-    const winChromeDprBug = process.platform === 'win32' && args.browser === 'chromium';
-    const desktopDpr = winChromeDprBug ? 1 : 2;
-    const mobileDpr = winChromeDprBug ? 1 : 3;
+    // D-02 Part 2: Probe actual srcdoc iframe CSS viewport at deviceScaleFactor=2 instead of
+    // blindly downgrading Win32 Chromium to 1x. Strict 2x desktop / 3x mobile run whenever the
+    // browser passes the srcdoc DPR probe (or unconditionally when --strict-2x is specified).
+    const dprProbe = await probeSrcdocDprIntegrity(browser, args);
+    summary.dpr_probe = dprProbe;
+    const useDprWorkaround = Boolean(
+      !args.strict2x &&
+      process.platform === 'win32' &&
+      args.browser === 'chromium' &&
+      dprProbe.engine_srcdoc_dpr_bug,
+    );
+    const desktopDpr = useDprWorkaround ? 1 : 2;
+    const mobileDpr = useDprWorkaround ? 1 : 3;
+    summary.dpr_probe.applied_desktop_dpr = desktopDpr;
+    summary.dpr_probe.applied_mobile_dpr = mobileDpr;
+    if (useDprWorkaround) {
+      console.warn(
+        `[WARN] [${args.browser}] Empirical Win32 headless-new srcdoc 1/DPR engine bug detected (observed innerWidth=${dprProbe.observed_srcdoc_inner_width}px vs 300px @2x, channel=${dprProbe.channel || 'default'}); pass --strict-2x to hard-fail`,
+      );
+    }
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: desktopDpr,

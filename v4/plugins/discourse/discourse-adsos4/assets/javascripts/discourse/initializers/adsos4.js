@@ -21,6 +21,7 @@ export default {
       const format = String(settings.adsos4_format || "banner");
       const useProxy = Boolean(settings.adsos4_anti_adblock_proxy);
       if (!origin || !zoneId) return;
+      if (!/^https:\/\//i.test(origin)) return;
       const endpoint = useProxy ? "/adsos4-proxy" : origin;
       const resolvedUrl = universalSdkUrl || sdkUrl;
       const resolvedSri = universalSdkUrl ? (universalSriSha384 || sriSha384) : (sriSha384 || universalSriSha384);

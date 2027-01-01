@@ -33,6 +33,9 @@ class AdsosAlipayClient {
       this.brandId = String(cfg.brandId || cfg.brand_id || '').trim();
       this.eventsOrigin = String(cfg.eventsOrigin || cfg.events_origin || cfg.eventsBatchUrl || '').trim();
       this.sdkConfig = (cfg.sdkConfig && typeof cfg.sdkConfig === 'object') ? cfg.sdkConfig : null;
+      this.signRequest = typeof cfg.signRequest === 'function' ? cfg.signRequest : null;
+      this.allowInsecureHttp = Boolean(cfg.allowInsecureHttp);
+      this.cryptoHook = cfg.cryptoHook || null;
     } else {
       let optsObj = options && typeof options === 'object' ? options : null;
       let resolvedBrand = brandId;
@@ -45,6 +48,12 @@ class AdsosAlipayClient {
       this.brandId = String(resolvedBrand || '').trim();
       this.eventsOrigin = String((optsObj && (optsObj.eventsOrigin || optsObj.events_origin || optsObj.eventsBatchUrl)) || '').trim();
       this.sdkConfig = (optsObj && optsObj.sdkConfig && typeof optsObj.sdkConfig === 'object') ? optsObj.sdkConfig : null;
+      this.signRequest = (optsObj && typeof optsObj.signRequest === 'function') ? optsObj.signRequest : null;
+      this.allowInsecureHttp = Boolean(optsObj && optsObj.allowInsecureHttp);
+      this.cryptoHook = (optsObj && optsObj.cryptoHook) || null;
+    }
+    if (this.endpoint && !core.isSecurePlatformUrl(this.endpoint, this.allowInsecureHttp)) {
+      throw new Error('adsos_insecure_endpoint: HTTPS required for non-loopback endpoints');
     }
   }
 
@@ -56,12 +65,20 @@ class AdsosAlipayClient {
       eventsOrigin: this.eventsOrigin,
       sdkConfig: this.sdkConfig,
       brandId: brand,
+      signRequest: this.signRequest,
+      allowInsecureHttp: this.allowInsecureHttp,
+      cryptoHook: this.cryptoHook,
       request(opts) {
+        const method = String(opts.method || 'POST').toUpperCase();
+        const isGet = method === 'GET' || method === 'HEAD';
+        const serializedData = (!isGet && opts.body !== undefined && opts.body !== null)
+          ? (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body))
+          : opts.body;
         if (typeof fetch === 'function' && !self.transport) {
           return fetch(opts.url, {
-            method: opts.method || 'POST',
+            method,
             headers: opts.headers || { 'Content-Type': 'application/json' },
-            body: opts.method === 'GET' ? undefined : JSON.stringify(opts.body)
+            body: isGet ? undefined : serializedData
           }).then(async (res) => ({
             status: res.status,
             body: res.status === 204 ? null : await res.json().catch(() => null)
@@ -71,10 +88,10 @@ class AdsosAlipayClient {
           if (!self.transport) return reject(new Error('alipay_transport_unavailable'));
           self.transport({
             url: opts.url,
-            method: opts.method || 'POST',
+            method,
             headers: opts.headers || { 'Content-Type': 'application/json' },
-            data: opts.body,
-            success: (res) => resolve({ status: res.status, body: res.data }),
+            data: serializedData,
+            success: (res) => resolve({ status: res.status, body: res.data, headers: res.headers }),
             fail: reject
           });
         });
@@ -108,8 +125,8 @@ class AdsosAlipayClient {
     });
   }
 
-  verifyMiniAppSession(publisherId, appId, authCode) {
-    return core.verifyMiniAppSession(this._cfg(), publisherId, appId, authCode);
+  verifyMiniAppSession(publisherId, appId, authCode, opts) {
+    return core.verifyMiniAppSession(this._cfg(), publisherId, appId, authCode, opts);
   }
 
   async requestAd(opts) {

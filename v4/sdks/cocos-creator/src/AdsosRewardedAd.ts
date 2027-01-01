@@ -377,15 +377,22 @@ export class AdsosRewardedAd {
     const ccObj = (globalThis as any).cc;
     if (ccObj && typeof ccObj.Node === 'function') {
       const node = new ccObj.Node('AdsosRewardedOverlay');
-      if (decision.videoUrl && ccObj.VideoPlayer) {
-        const vp = node.addComponent(ccObj.VideoPlayer);
-        if (vp) {
-          vp.remoteURL = decision.videoUrl;
-          const zc = resolveZoneControls(decision);
-          vp.mute = zc.videoStartMuted !== false;
-        }
-        if (typeof node.on === 'function') {
-          node.on('completed', () => { void this.onVideoEnded(); });
+      if (decision.videoUrl) {
+        if (ccObj.VideoPlayer) {
+          const vp = node.addComponent(ccObj.VideoPlayer);
+          if (vp) {
+            vp.remoteURL = decision.videoUrl;
+            const zc = resolveZoneControls(decision);
+            vp.mute = zc.videoStartMuted !== false;
+          }
+          if (typeof node.on === 'function') {
+            node.on('completed', () => { void this.onVideoEnded(); });
+            node.on('error', () => { this.onMediaError(false); });
+          }
+        } else {
+          // Honest video policy (R3-08): never fabricate vast_complete via synthetic timer when cc.VideoPlayer is absent.
+          this.onMediaError(true);
+          return;
         }
       } else {
         this.timer = setInterval(() => { void this.tickCountdown(1000); }, 1000);

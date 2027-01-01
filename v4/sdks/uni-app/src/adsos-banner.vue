@@ -395,6 +395,8 @@ export default {
       renderFailed: false,
       foreground: true,
       anchored: false,
+      anchorInFlight: false,
+      anchorCompleted: false,
       visibleRatioBps: 0,
       visibleAt: 0,
       continuousStart: 0,
@@ -745,6 +747,8 @@ export default {
       this.rendered = false;
       this.renderFailed = false;
       this.anchored = false;
+      this.anchorInFlight = false;
+      this.anchorCompleted = false;
       this.continuousStart = 0;
       try {
         const res = await adsos.requestAd(cfg, {
@@ -917,8 +921,18 @@ export default {
         const now = Date.now();
         if (!this.anchored) {
           this.anchored = true;
+          this.anchorInFlight = true;
+          this.anchorCompleted = false;
           this.continuousStart = now;
-          void adsos.trackViewability(cfg, decision, this.visibleRatioBps, 0, true);
+          Promise.resolve(adsos.trackViewability(cfg, decision, this.visibleRatioBps, 0, true))
+            .catch(() => {})
+            .finally(() => {
+              this.anchorInFlight = false;
+              this.anchorCompleted = true;
+            });
+          return;
+        }
+        if (this.anchorInFlight || !this.anchorCompleted) {
           return;
         }
         if (!this.continuousStart) {
@@ -984,6 +998,8 @@ export default {
     cleanup() {
       this.closed = true;
       this._verifying = false;
+      this.anchorInFlight = false;
+      this.anchorCompleted = false;
       if (this.viewTimer) {
         clearInterval(this.viewTimer);
         this.viewTimer = null;

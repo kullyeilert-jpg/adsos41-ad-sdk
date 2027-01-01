@@ -3,7 +3,14 @@
   "version": "4.1.0",
   "license": "MIT",
   "description": "AdsOS 4.1 React Native host SDK",
-  "main": "src/index.ts",
+  "main": "src/components.tsx",
+  "react-native": "src/components.tsx",
+  "types": "src/components.tsx",
+  "exports": {
+    ".": "./src/components.tsx",
+    "./components": "./src/components.tsx",
+    "./client": "./src/index.ts"
+  },
   "private": true,
   "packageManager": "pnpm@10.34.7",
   "scripts": {

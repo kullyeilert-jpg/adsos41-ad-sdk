@@ -1,6 +1,9 @@
 #!/usr/bin/env node
-/* AdsOS 4.0 Wave 10 All-10-Host-SDK Smoke Harness — MIT License
- * Simulates all 10 host SDKs across EU (DE), CN (PIPL cross-border), US-CA (GPC/CCPA), and COPPA.
+/* AdsOS 4.0 Wave 10 / R3-12 All-Host-SDK Smoke Harness — MIT License
+ * Imports and exercises real JS/TS SDK modules (uni-app, miniprogram wechat/alipay/douyin,
+ * offerwall, react-native, cocos-creator, and Wave 8 wrappers) alongside canonical native
+ * mobile wire checks using canonical device.os values across EU (DE), CN (PIPL cross-border),
+ * US-CA (GPC/CCPA), and COPPA.
  * Exercises full lifecycle per SDK: /v1/ad/request -> /v1/events/batch -> /v1/vast -> /v1/reservations/release.
  * Usage:
  *   node run_sdk_smoke.mjs --endpoint http://127.0.0.1:8080 --site s1 --zone z1 [--brand br_default]
@@ -8,6 +11,31 @@
  */
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const sdkRoot = path.resolve(__dirname, '..');
+
+// Import real JS SDK modules directly so smoke verifies live SDK code, not just raw fetch mocks.
+const uniSdk = require(path.join(sdkRoot, 'uni-app/src/adsos.js'));
+const mpWechatSdk = require(path.join(sdkRoot, 'miniprogram/wechat/index.js'));
+const mpAlipaySdk = require(path.join(sdkRoot, 'miniprogram/alipay/index.js'));
+const mpDouyinSdk = require(path.join(sdkRoot, 'miniprogram/douyin/index.js'));
+const offerwallSdk = require(path.join(sdkRoot, 'offerwall/index.js'));
+const wechatWrapper = require(path.join(sdkRoot, 'wechat/index.js'));
+const alipayWrapper = require(path.join(sdkRoot, 'alipay/index.js'));
+const douyinWrapper = require(path.join(sdkRoot, 'douyin/index.js'));
+
+async function loadOptionalTsSdk(relPath) {
+  try {
+    return await import(pathToFileURL(path.join(sdkRoot, relPath)).href);
+  } catch (_) {
+    return null;
+  }
+}
 
 function parseArgs(argv) {
   const out = { endpoint: '', siteId: 'site_smoke', zoneId: 'zone_smoke', brandId: '', offline: false };
@@ -23,17 +51,30 @@ function parseArgs(argv) {
   return out;
 }
 
+// Canonical device.os values accepted by AdsOS display backend (never invalid framework names).
+const CANONICAL_DEVICE_OS = new Set([
+  'android',
+  'ios',
+  'wechat_miniapp',
+  'alipay_miniapp',
+  'douyin_miniapp',
+  'web',
+  'windows',
+  'macos',
+  'linux'
+]);
+
 const TEN_SDKS = [
-  { id: 'android', os: 'android', attestKind: 'play_integrity' },
-  { id: 'ios', os: 'ios', attestKind: 'app_attest' },
-  { id: 'unity', os: 'unity', attestKind: 'play_integrity' },
-  { id: 'cocos-creator', os: 'cocos-creator', attestKind: 'play_integrity' },
-  { id: 'flutter', os: 'flutter', attestKind: 'play_integrity' },
-  { id: 'react-native', os: 'react-native', attestKind: 'app_attest' },
-  { id: 'uni-app', os: 'uni-app', attestKind: 'wechat_session' },
-  { id: 'miniprogram-wechat', os: 'wechat_miniprogram', attestKind: 'wechat_session' },
-  { id: 'miniprogram-alipay', os: 'alipay_miniprogram', attestKind: 'alipay_auth' },
-  { id: 'miniprogram-douyin', os: 'douyin_miniprogram', attestKind: 'douyin_session' }
+  { id: 'android', os: 'android', attestKind: 'play_integrity', runner: 'wire' },
+  { id: 'ios', os: 'ios', attestKind: 'app_attest', runner: 'wire' },
+  { id: 'unity', os: 'android', attestKind: 'play_integrity', runner: 'wire' },
+  { id: 'cocos-creator', os: 'android', attestKind: 'play_integrity', runner: 'cocos-creator' },
+  { id: 'flutter', os: 'android', attestKind: 'play_integrity', runner: 'wire' },
+  { id: 'react-native', os: 'ios', attestKind: 'app_attest', runner: 'react-native' },
+  { id: 'uni-app', os: 'android', attestKind: 'wechat_session', runner: 'uni-app' },
+  { id: 'miniprogram-wechat', os: 'wechat_miniapp', attestKind: 'wechat_session', runner: 'miniprogram-wechat' },
+  { id: 'miniprogram-alipay', os: 'alipay_miniapp', attestKind: 'alipay_auth', runner: 'miniprogram-alipay' },
+  { id: 'miniprogram-douyin', os: 'douyin_miniapp', attestKind: 'douyin_session', runner: 'miniprogram-douyin' }
 ];
 
 const SCENARIOS = [
@@ -154,7 +195,7 @@ function startOfflineMockServer() {
             resolvedLandingUrl: `https://advertiser.adsos.local/offer?cid=clk_${body.requestId}`,
             resolvedDeepLinkUrl: `adsosapp://promo?cid=clk_${body.requestId}`,
             clickRedirectUrl: `http://127.0.0.1/v1/click?rid=${body.requestId}&exp=1999999999&sig=c&redirect=1`,
-            clickNavigationMode: 'direct_async',
+            clickNavigationMode: 'direct_with_beacon',
             viewAnchorToken: `vas_seed_${body.requestId}`,
             style: {
               schema_version: 'adsos.ad-style/v1',
@@ -245,7 +286,7 @@ function startOfflineMockServer() {
       }
       if (pathOnly === '/v1/attestation/challenge') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, nonce_id: `att_smoke_${Date.now()}` }));
+        res.end(JSON.stringify({ ok: true, nonce_id: `att_smoke_${Date.now()}`, challenge: 'a'.repeat(64) }));
         return;
       }
       if (pathOnly === '/v1/attestation/verify') {
@@ -297,8 +338,185 @@ function startOfflineMockServer() {
   });
 }
 
+function assertDecisionContract(decision, sdkId, sc, offline) {
+  const comp = decision && decision.compliance;
+  assert.ok(comp, `${sdkId}/${sc.name} missing decision.compliance`);
+  assert.ok(Array.isArray(comp.matched_packs) && comp.matched_packs.includes(sc.expectPack), `${sdkId}/${sc.name} missing pack ${sc.expectPack}: ${JSON.stringify(comp)}`);
+  assert.ok(comp.matched_packs.includes('GLOBAL_SANCTIONS_AML_TAX'), `${sdkId}/${sc.name} missing GLOBAL_SANCTIONS_AML_TAX: ${JSON.stringify(comp)}`);
+  if (sc.expectMode) {
+    assert.equal(comp.privacy_mode, sc.expectMode, `${sdkId}/${sc.name} privacy_mode`);
+  }
+  if (sc.expectCrossBorder) {
+    assert.equal(comp.cross_border_consent_required, true, `${sdkId}/${sc.name} cross_border_consent_required`);
+  }
+  if (sc.expectDoNotSell) {
+    assert.equal(comp.do_not_sell_link, true, `${sdkId}/${sc.name} do_not_sell_link`);
+  }
+  if (offline || (decision && decision.style)) {
+    const st = decision && decision.style;
+    assert.ok(st, `${sdkId}/${sc.name} missing decision.style`);
+    assert.equal(st.schema_version, 'adsos.ad-style/v1', `${sdkId}/${sc.name} style.schema_version`);
+  }
+  if (offline) {
+    assert.ok(decision && decision.zoneControls, `${sdkId}/${sc.name} missing decision.zoneControls`);
+    assert.equal(decision.zoneControls.themeMode, 'auto_host', `${sdkId}/${sc.name} zoneControls.themeMode`);
+    assert.ok(decision.rewardPolicy && decision.rewardPolicy.rewardAmount === 500, `${sdkId}/${sc.name} missing decision.rewardPolicy`);
+    assert.equal(decision.promoCode, 'SAVE20', `${sdkId}/${sc.name} promoCode`);
+    assert.ok(Array.isArray(decision.products) && decision.products.length === 1, `${sdkId}/${sc.name} products`);
+    assert.equal(decision.hideAfterClickSec, 30, `${sdkId}/${sc.name} hideAfterClickSec`);
+  }
+}
+
+async function exerciseRealJsSdkModule(sdk, sc, base, args, realSdkModules) {
+  const fetchReqAdapter = async (opts) => {
+    const method = String(opts.method || 'POST').toUpperCase();
+    const isGet = method === 'GET' || method === 'HEAD';
+    const resp = await fetch(opts.url, {
+      method,
+      headers: opts.headers || opts.header || {},
+      body: isGet ? undefined : (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body))
+    });
+    return { status: resp.status, body: await resp.text(), headers: Object.fromEntries(resp.headers.entries()) };
+  };
+
+  if (sdk.runner === 'uni-app') {
+    const cfg = { endpoint: base, brandId: args.brandId, request: fetchReqAdapter };
+    const adRes = await uniSdk.requestAd(cfg, {
+      siteId: args.siteId,
+      zoneId: args.zoneId,
+      userKey: 'smoke_pii_user',
+      device: { type: 'mobile', os: sdk.os, language: sc.country === 'CN' ? 'zh-CN' : (sc.country === 'DE' ? 'de' : 'en') },
+      geo: { country: sc.country },
+      consent: sc.consent
+    });
+    if (!adRes.filled) {
+      const vastUrl = uniSdk.buildVastUrl(cfg, args.siteId, args.zoneId, 'in_stream', sc.consent);
+      const vastResp = await fetch(vastUrl, { headers: args.brandId ? { 'X-AdsOS-Brand-ID': args.brandId } : {} });
+      assert.ok(vastResp.status === 200 || vastResp.status === 204);
+      return 2;
+    }
+    assertDecisionContract(adRes.decision, sdk.id, sc, args.offline);
+    const plan = uniSdk.resolveDualTrackClick(adRes.decision);
+    assert.ok(plan && plan.url);
+    assert.equal((await uniSdk.trackImpression(cfg, adRes.decision, true)).status, 200);
+    assert.equal((await uniSdk.trackViewability(cfg, adRes.decision, 7500, 0, true)).status, 200);
+    assert.equal((await uniSdk.trackViewability(cfg, adRes.decision, 7500, 1100, true)).status, 200);
+    assert.equal((await uniSdk.trackClick(cfg, adRes.decision, { visibleRatioBps: 7500, timeToClickMs: 400 })).status, 200);
+    if (args.offline) {
+      const ch = await uniSdk.requestAttestationChallenge(cfg, { platform: 'android', publisherId: 'pub_smoke', appId: 'app_uni' });
+      assert.equal(ch.status, 200);
+      const ver = await uniSdk.verifyAttestation(cfg, { platform: 'android', publisherId: 'pub_smoke', appId: 'app_uni', nonceId: ch.nonceId, token: 'tok_uni' });
+      assert.equal(ver.status, 200);
+    }
+    const vastUrl = uniSdk.buildVastUrl(cfg, args.siteId, args.zoneId, 'in_stream', sc.consent);
+    assert.equal((await fetch(vastUrl, { headers: args.brandId ? { 'X-AdsOS-Brand-ID': args.brandId } : {} })).status, 200);
+    assert.equal((await uniSdk.releaseOnNoRender(cfg, adRes.decision, 'smoke_release')).status, 200);
+    assert.equal((await uniSdk.reportAdFeedback(cfg, { decision: adRes.decision, siteId: args.siteId, zoneId: args.zoneId, reasonCode: 'misleading', action: 'report' })).status, 200);
+    assert.equal((await uniSdk.submitCmpReceipt(cfg, { siteId: args.siteId, zoneId: args.zoneId, consentMode: sc.country === 'DE' ? 'contextual_only' : 'personalized', region: sc.country })).status, 200);
+    return 6;
+  }
+
+  if (sdk.runner === 'miniprogram-wechat' || sdk.runner === 'miniprogram-alipay' || sdk.runner === 'miniprogram-douyin') {
+    const mpSdk = sdk.runner === 'miniprogram-wechat' ? mpWechatSdk : (sdk.runner === 'miniprogram-alipay' ? mpAlipaySdk : mpDouyinSdk);
+    const cfg = { endpoint: base, brandId: args.brandId, request: fetchReqAdapter };
+    const adRes = await mpSdk.requestAd(cfg, {
+      siteId: args.siteId,
+      zoneId: args.zoneId,
+      userKey: 'smoke_pii_user',
+      country: sc.country,
+      consent: sc.consent
+    });
+    if (!adRes.filled) {
+      const vResp = await mpSdk.requestVast(cfg, { siteId: args.siteId, zoneId: args.zoneId, placement: 'in_stream', consent: sc.consent });
+      assert.ok(vResp.status === 200 || vResp.status === 204);
+      return 2;
+    }
+    assertDecisionContract(adRes.decision, sdk.id, sc, args.offline);
+    assert.ok(mpSdk.resolveDualTrackClick(adRes.decision));
+    assert.equal((await mpSdk.trackEvent(cfg, adRes.decision, 'impression', { rendered: true })).status, 200);
+    assert.equal((await mpSdk.trackEvent(cfg, adRes.decision, 'viewability', { visibleRatioBps: 7500, continuousVisibleMs: 0 })).status, 200);
+    assert.equal((await mpSdk.trackEvent(cfg, adRes.decision, 'viewability', { visibleRatioBps: 7500, continuousVisibleMs: 1100 })).status, 200);
+    assert.equal((await mpSdk.trackEvent(cfg, adRes.decision, 'click', { visibleRatioBps: 7500, timeToClickMs: 400 })).status, 200);
+    if (args.offline) {
+      const ver = await mpSdk.verifyMiniAppSession(cfg, 'pub_smoke', `app_${sdk.id}`, `code_${sdk.id}`);
+      assert.equal(ver.status, 200);
+    }
+    assert.equal((await mpSdk.requestVast(cfg, { siteId: args.siteId, zoneId: args.zoneId, placement: 'in_stream', consent: sc.consent })).status, 200);
+    assert.equal((await mpSdk.releaseReservation(cfg, adRes.decision, 'smoke_release')).status, 200);
+    assert.equal((await mpSdk.reportAd(cfg, { decision: adRes.decision, siteId: args.siteId, zoneId: args.zoneId, reasonCode: 'misleading', action: 'report' })).status, 200);
+    assert.equal((await mpSdk.submitCmpReceipt(cfg, { siteId: args.siteId, zoneId: args.zoneId, consentMode: sc.country === 'DE' ? 'contextual_only' : 'personalized', region: sc.country })).status, 200);
+    return 6;
+  }
+
+  if (sdk.runner === 'react-native' && realSdkModules.rnSdk) {
+    const rn = realSdkModules.rnSdk;
+    const cfg = { endpoint: base, brandId: args.brandId, fetchImpl: fetch };
+    const adRes = await rn.requestAd(cfg, {
+      siteId: args.siteId,
+      zoneId: args.zoneId,
+      userKey: 'smoke_pii_user',
+      device: { type: 'mobile', os: sdk.os, language: sc.country === 'CN' ? 'zh-CN' : 'en' },
+      geo: { country: sc.country },
+      consent: sc.consent
+    });
+    if (!adRes.filled) {
+      const vUrl = rn.buildVastUrl(cfg, args.siteId, args.zoneId, 'in_stream', sc.consent);
+      const vResp = await fetch(vUrl);
+      assert.ok(vResp.status === 200 || vResp.status === 204);
+      return 2;
+    }
+    assertDecisionContract(adRes.decision, sdk.id, sc, args.offline);
+    assert.ok(rn.resolveDualTrackClick(adRes.decision));
+    assert.equal(await rn.trackImpression(cfg, adRes.decision, true), 200);
+    assert.equal(await rn.trackViewability(cfg, adRes.decision, 7500, 0, true), 200);
+    assert.equal(await rn.trackViewability(cfg, adRes.decision, 7500, 1100, true), 200);
+    assert.equal(await rn.trackClick(cfg, adRes.decision, { visibleRatioBps: 7500, timeToClickMs: 400 }), 200);
+    assert.equal((await fetch(rn.buildVastUrl(cfg, args.siteId, args.zoneId, 'in_stream', sc.consent))).status, 200);
+    assert.equal(await rn.releaseOnNoRender(cfg, adRes.decision, 'smoke_release'), 200);
+    assert.equal((await rn.reportAdFeedback(cfg, { decision: adRes.decision, siteId: args.siteId, zoneId: args.zoneId, reasonCode: 'misleading', action: 'report' })).status, 200);
+    assert.equal((await rn.submitCmpReceipt(cfg, { siteId: args.siteId, zoneId: args.zoneId, consentMode: sc.country === 'DE' ? 'contextual_only' : 'personalized', region: sc.country })).status, 200);
+    return 6;
+  }
+
+  if (sdk.runner === 'cocos-creator' && realSdkModules.cocosSdk) {
+    const { AdsosClient, resolveDualTrackClick } = realSdkModules.cocosSdk;
+    const client = new AdsosClient({ endpoint: base, brandId: args.brandId, fetchImpl: fetch });
+    const adRes = await client.requestAd({
+      siteId: args.siteId,
+      zoneId: args.zoneId,
+      userKey: 'smoke_pii_user',
+      device: { type: 'mobile', os: sdk.os, language: sc.country === 'CN' ? 'zh-CN' : 'en' },
+      geo: { country: sc.country },
+      consent: sc.consent
+    });
+    if (!adRes.filled || !adRes.decision) {
+      const vUrl = client.buildVastUrl(args.siteId, args.zoneId, 'in_stream', undefined, sc.consent);
+      const vResp = await fetch(vUrl);
+      assert.ok(vResp.status === 200 || vResp.status === 204);
+      return 2;
+    }
+    assertDecisionContract(adRes.decision, sdk.id, sc, args.offline);
+    assert.ok(resolveDualTrackClick(adRes.decision));
+    assert.equal(await client.trackImpression(adRes.decision, true), 200);
+    assert.equal(await client.trackViewability(adRes.decision, 7500, 0, true), 200);
+    assert.equal(await client.trackViewability(adRes.decision, 7500, 1100, true), 200);
+    assert.equal(await client.trackClick(adRes.decision, { visibleRatioBps: 7500, timeToClickMs: 400 }), 200);
+    assert.equal((await fetch(client.buildVastUrl(args.siteId, args.zoneId, 'in_stream', undefined, sc.consent))).status, 200);
+    assert.equal(await client.releaseOnNoRender(adRes.decision, 'smoke_release'), 200);
+    assert.equal((await client.reportAd(adRes.decision, { siteId: args.siteId, zoneId: args.zoneId, reasonCode: 'misleading', action: 'report' })).status, 200);
+    assert.equal((await client.submitCmpReceipt({ siteId: args.siteId, zoneId: args.zoneId, consentMode: sc.country === 'DE' ? 'contextual_only' : 'personalized', region: sc.country })).status, 200);
+    return 6;
+  }
+
+  return 0;
+}
+
 async function run() {
   const args = parseArgs(process.argv);
+  const rnSdk = await loadOptionalTsSdk('react-native/src/index.ts');
+  const cocosSdk = await loadOptionalTsSdk('cocos-creator/src/AdsosClient.ts');
+  const realSdkModules = { rnSdk, cocosSdk };
+
   let srv = null;
   let base = args.endpoint.replace(/\/$/, '');
   if (args.offline) {
@@ -308,12 +526,20 @@ async function run() {
   try {
     let passed = 0;
     let lifecycleStepsPassed = 0;
+    const realSdksExercised = new Set();
     for (const sdk of TEN_SDKS) {
+      assert.ok(CANONICAL_DEVICE_OS.has(sdk.os), `${sdk.id} must use canonical device.os, got ${sdk.os}`);
       for (const sc of SCENARIOS) {
+        const realSteps = await exerciseRealJsSdkModule(sdk, sc, base, args, realSdkModules);
+        if (realSteps > 0) {
+          realSdksExercised.add(sdk.id);
+          lifecycleStepsPassed += realSteps;
+          passed++;
+          continue;
+        }
         const rid = `smoke_${sdk.id.replace(/[^a-z0-9]/gi, '_')}_${sc.name.toLowerCase()}`;
         const payload = {
           requestId: rid,
-          brand_id: args.brandId,
           siteId: args.siteId,
           zoneId: args.zoneId,
           country: sc.country,
@@ -354,32 +580,7 @@ async function run() {
           lifecycleStepsPassed += 2;
         } else {
           const parsed = await resp.json();
-          const comp = parsed.decision && parsed.decision.compliance;
-          assert.ok(comp, `${sdk.id}/${sc.name} missing decision.compliance`);
-          assert.ok(Array.isArray(comp.matched_packs) && comp.matched_packs.includes(sc.expectPack), `${sdk.id}/${sc.name} missing pack ${sc.expectPack}: ${JSON.stringify(comp)}`);
-          assert.ok(comp.matched_packs.includes('GLOBAL_SANCTIONS_AML_TAX'), `${sdk.id}/${sc.name} missing GLOBAL_SANCTIONS_AML_TAX: ${JSON.stringify(comp)}`);
-          if (sc.expectMode) {
-            assert.equal(comp.privacy_mode, sc.expectMode, `${sdk.id}/${sc.name} privacy_mode`);
-          }
-          if (sc.expectCrossBorder) {
-            assert.equal(comp.cross_border_consent_required, true, `${sdk.id}/${sc.name} cross_border_consent_required`);
-          }
-          if (sc.expectDoNotSell) {
-            assert.equal(comp.do_not_sell_link, true, `${sdk.id}/${sc.name} do_not_sell_link`);
-          }
-          if (args.offline || (parsed.decision && parsed.decision.style)) {
-            const st = parsed.decision && parsed.decision.style;
-            assert.ok(st, `${sdk.id}/${sc.name} missing decision.style`);
-            assert.equal(st.schema_version, 'adsos.ad-style/v1', `${sdk.id}/${sc.name} style.schema_version`);
-          }
-          if (args.offline) {
-            assert.ok(parsed.decision && parsed.decision.zoneControls, `${sdk.id}/${sc.name} missing decision.zoneControls`);
-            assert.equal(parsed.decision.zoneControls.themeMode, 'auto_host', `${sdk.id}/${sc.name} zoneControls.themeMode`);
-            assert.ok(parsed.decision.rewardPolicy && parsed.decision.rewardPolicy.rewardAmount === 500, `${sdk.id}/${sc.name} missing decision.rewardPolicy`);
-            assert.equal(parsed.decision.promoCode, 'SAVE20', `${sdk.id}/${sc.name} promoCode`);
-            assert.ok(Array.isArray(parsed.decision.products) && parsed.decision.products.length === 1, `${sdk.id}/${sc.name} products`);
-            assert.equal(parsed.decision.hideAfterClickSec, 30, `${sdk.id}/${sc.name} hideAfterClickSec`);
-          }
+          assertDecisionContract(parsed.decision, sdk.id, sc, args.offline);
 
           const trk = parsed.decision.trackers || {};
           const impProof = parseProof(trk.impression || '');
@@ -387,7 +588,6 @@ async function run() {
           const clickProof = parseProof(trk.click || '');
           assert.ok(impProof.rid && impProof.exp && impProof.sig, `${sdk.id}/${sc.name} missing signed impression proof`);
 
-          // Step 2: /v1/events/batch (impression + two-phase viewability with view_anchor_sig + click with deterministic click_id)
           const viewAnchorSeed = parsed.decision.viewAnchorToken || '';
           const detClickId = parsed.decision.clickId || '';
           const anchorResp = await fetch(`${base}/v1/events/batch`, {
@@ -418,7 +618,6 @@ async function run() {
           });
           assert.ok(batchResp.status === 200 || batchResp.status === 202, `${sdk.id}/${sc.name} /v1/events/batch HTTP ${batchResp.status}`);
 
-          // Step 2b: /v1/attestation/challenge + /v1/attestation/verify
           if (args.offline) {
             const chResp = await fetch(`${base}/v1/attestation/challenge`, {
               method: 'POST',
@@ -435,14 +634,12 @@ async function run() {
             assert.equal(verResp.status, 200, `${sdk.id}/${sc.name} /v1/attestation/verify HTTP ${verResp.status}`);
           }
 
-          // Step 3: /v1/vast
           const vastQ = `site=${encodeURIComponent(args.siteId)}&zone=${encodeURIComponent(args.zoneId)}&placement=in_stream` + (args.brandId ? `&brand_id=${encodeURIComponent(args.brandId)}` : '');
           const vastResp = await fetch(`${base}/v1/vast?${vastQ}`, {
             headers: args.brandId ? { 'X-AdsOS-Brand-ID': args.brandId } : {}
           });
           assert.ok(vastResp.status === 200 || vastResp.status === 204, `${sdk.id}/${sc.name} /v1/vast HTTP ${vastResp.status}`);
 
-          // Step 4: /v1/reservations/release
           const relResp = await fetch(`${base}/v1/reservations/release`, {
             method: 'POST',
             headers,
@@ -450,7 +647,6 @@ async function run() {
           });
           assert.ok(relResp.status === 200 || relResp.status === 204, `${sdk.id}/${sc.name} /v1/reservations/release HTTP ${relResp.status}`);
 
-          // Step 5: /v1/public/ad-feedback & /v1/public/cmp/receipt
           const fbResp = await fetch(`${base}/v1/public/ad-feedback`, {
             method: 'POST',
             headers,
@@ -473,6 +669,26 @@ async function run() {
         passed++;
       }
     }
+
+    // Exercise Wave 8 real adapter clients (Offerwall + WeChat/Alipay/Douyin wrappers)
+    const owClient = new offerwallSdk.AdsosOfferwallClient(base, args.brandId);
+    const owOffer = await owClient.requestOffer({ siteId: args.siteId, zoneId: args.zoneId, publisherId: 'pub_smoke', userId: 'u_ow' });
+    assert.equal(owOffer.status, 200);
+    assert.equal((await owClient.trackImpression(owOffer.body.decision, true)).status, 200);
+    assert.equal((await owClient.releaseOnNoRender(owOffer.body.decision, 'smoke_release')).status, 200);
+    realSdksExercised.add('offerwall');
+    for (const [label, Cls] of [
+      ['wechat-wrapper', wechatWrapper.AdsosWeChatClient],
+      ['alipay-wrapper', alipayWrapper.AdsosAlipayClient],
+      ['douyin-wrapper', douyinWrapper.AdsosDouyinClient]
+    ]) {
+      const cl = new Cls(base, null, args.brandId);
+      const r = await cl.requestAd({ siteId: args.siteId, zoneId: args.zoneId });
+      assert.equal(r.status, 200);
+      assert.equal(await cl.releaseOnNoRender(r.body.decision, 'smoke_release'), 200);
+      realSdksExercised.add(label);
+    }
+
     if (args.offline) {
       const pbResp = await fetch(`${base}/v1/ad/request`, {
         method: 'POST',
@@ -484,7 +700,17 @@ async function run() {
       assert.equal(pbJson.passback, true);
       assert.ok(pbJson.passback_html);
     }
-    console.log(JSON.stringify({ ok: true, mode: args.offline ? 'offline' : 'live', endpoint: base, sdks: TEN_SDKS.length, scenarios: SCENARIOS.length, checks_passed: passed, lifecycle_steps_passed: lifecycleStepsPassed }));
+    assert.ok(realSdksExercised.size >= 8, `expected real SDK modules exercised, got ${Array.from(realSdksExercised).join(',')}`);
+    console.log(JSON.stringify({
+      ok: true,
+      mode: args.offline ? 'offline' : 'live',
+      endpoint: base,
+      sdks: TEN_SDKS.length,
+      real_sdks_exercised: Array.from(realSdksExercised),
+      scenarios: SCENARIOS.length,
+      checks_passed: passed,
+      lifecycle_steps_passed: lifecycleStepsPassed
+    }));
   } finally {
     if (srv) srv.close();
   }

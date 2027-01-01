@@ -40,6 +40,18 @@ class plugin_adsos4_publisher
         '/v1/public/privacy/visitor-dsar' => 'application/json',
     ];
 
+    private static function isValidHttpsOrigin(string $origin): bool
+    {
+        $trimmed = rtrim(trim($origin), '/');
+        if ($trimmed === '') {
+            return false;
+        }
+        $parts = parse_url($trimmed);
+        return is_array($parts)
+            && strtolower((string) ($parts['scheme'] ?? '')) === 'https'
+            && !empty($parts['host']);
+    }
+
     private static function bundledConfig(): array
     {
         $file = __DIR__ . '/adsos4-config.json';
@@ -61,13 +73,25 @@ class plugin_adsos4_publisher
         $configuredKey = (string) ($vars['proxy_secret'] ?? '');
         $signingKey = $configuredKey !== '' ? $configuredKey : (string) ($bundled['proxy_secret'] ?? '');
         $displayOrigin = rtrim((string) (($vars['display_origin'] ?? '') ?: ($bundled['display_origin'] ?? ($bundled['sdk_origin'] ?? ($bundled['cdn_origin'] ?? '')))), '/');
+        if (!self::isValidHttpsOrigin($displayOrigin)) {
+            $displayOrigin = '';
+        }
         $sdkOrigin = rtrim((string) (($vars['sdk_origin'] ?? '') ?: ($bundled['sdk_origin'] ?? ($bundled['cdn_origin'] ?? ''))), '/');
+        if ($sdkOrigin !== '' && !self::isValidHttpsOrigin($sdkOrigin)) {
+            $sdkOrigin = '';
+        }
         $cdnOrigin = rtrim((string) ($bundled['cdn_origin'] ?? ''), '/');
+        if ($cdnOrigin !== '' && !self::isValidHttpsOrigin($cdnOrigin)) {
+            $cdnOrigin = '';
+        }
         $sdkUrl = trim((string) (($vars['sdk_url'] ?? '') ?: ($bundled['sdk_url'] ?? '')));
         $universalSdkUrl = trim((string) (($vars['universal_sdk_url'] ?? '') ?: ($bundled['universal_sdk_url'] ?? '')));
         $sriSha384 = trim((string) (($vars['sri_sha384'] ?? '') ?: ($bundled['sri_sha384'] ?? '')));
         $universalSriSha384 = trim((string) (($vars['universal_sri_sha384'] ?? '') ?: ($bundled['universal_sri_sha384'] ?? '')));
         $pubApiOrigin = rtrim((string) (($vars['publisher_api_origin'] ?? '') ?: ($bundled['publisher_api_origin'] ?? '')), '/');
+        if ($pubApiOrigin !== '' && !self::isValidHttpsOrigin($pubApiOrigin)) {
+            $pubApiOrigin = '';
+        }
         $brandId = (string) (($vars['brand_id'] ?? '') ?: ($bundled['brand_id'] ?? ''));
         $siteId = (string) (($vars['site_id'] ?? '') ?: ($bundled['site_id'] ?? ''));
         $locale = (string) (($vars['locale'] ?? '') ?: ($bundled['locale'] ?? 'auto'));
@@ -151,7 +175,7 @@ class plugin_adsos4_publisher
     {
         $cfg = self::getSettings();
         $pubApi = $cfg['publisher_api_origin'] !== '' ? $cfg['publisher_api_origin'] : $cfg['display_origin'];
-        if ($pubApi === '' || $cfg['site_id'] === '') {
+        if ($pubApi === '' || $cfg['site_id'] === '' || !self::isValidHttpsOrigin($pubApi) || !function_exists('curl_init')) {
             return '';
         }
         $headers = ['Accept: text/plain'];
@@ -227,6 +251,9 @@ class plugin_adsos4_publisher
         if ($normMethod === 'OPTIONS') {
             return ['status' => 204, 'content_type' => 'application/json', 'body' => ''];
         }
+        if (!self::isValidHttpsOrigin($origin)) {
+            return ['status' => 403, 'content_type' => 'application/json', 'body' => '{"ok":false,"error":"insecure_display_origin"}'];
+        }
         $requestUri = $clean . ($query !== '' ? '?' . $query : '');
         $fwdFor = trim((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
         $fwdUA = substr(trim((string) ($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 512);
@@ -254,7 +281,13 @@ class plugin_adsos4_publisher
             $headers[] = 'X-AdsOS-Proxy-Signature: ' . hash_hmac('sha256', $canonical, $signingKey);
         }
 
+        if (!function_exists('curl_init')) {
+            return ['status' => 502, 'content_type' => 'application/json', 'body' => '{"ok":false,"error":"upstream_proxy_failed"}'];
+        }
         $ch = curl_init(rtrim($origin, '/') . $requestUri);
+        if ($ch === false) {
+            return ['status' => 502, 'content_type' => 'application/json', 'body' => '{"ok":false,"error":"upstream_proxy_failed"}'];
+        }
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 5,
@@ -266,14 +299,22 @@ class plugin_adsos4_publisher
             curl_setopt($ch, CURLOPT_POST, true);
             curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         }
-        $resp = (string) curl_exec($ch);
+        $resp = curl_exec($ch);
+        $curlErr = curl_errno($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $upCt = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
         curl_close($ch);
+        if ($resp === false || $curlErr !== 0 || $code <= 0) {
+            return [
+                'status' => 502,
+                'content_type' => 'application/json',
+                'body' => '{"ok":false,"error":"upstream_proxy_failed"}',
+            ];
+        }
         return [
-            'status' => $code > 0 ? $code : 200,
+            'status' => $code,
             'content_type' => $upCt !== '' ? $upCt : $defaultCt,
-            'body' => $resp,
+            'body' => (string) $resp,
         ];
     }
 }

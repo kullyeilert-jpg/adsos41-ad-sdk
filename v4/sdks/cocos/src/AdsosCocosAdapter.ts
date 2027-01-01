@@ -156,19 +156,22 @@ export class AdsosCocosAdapter {
   }
 
   async sendGameHeartbeat(requestId: string, exp: string, sig: string): Promise<{ status: number; body: any }> {
-    const status = await this.client.trackViewability(
-      {
-        requestId,
-        trackers: {
-          impression: '',
-          viewability: `${this.endpoint}/v1/view?rid=${encodeURIComponent(requestId)}&exp=${encodeURIComponent(exp)}&sig=${encodeURIComponent(sig)}`,
-          click: '',
-        },
+    const syntheticDec = {
+      requestId,
+      trackers: {
+        impression: '',
+        viewability: `${this.endpoint}/v1/view?rid=${encodeURIComponent(requestId)}&exp=${encodeURIComponent(exp)}&sig=${encodeURIComponent(sig)}`,
+        click: '',
       },
-      10000,
-      1000,
-      true,
-    );
+    };
+    // R3-08 / A5-D5-13: Two-phase anchored viewability (await Phase-1 0ms anchor before firing Phase-2 1000ms completion).
+    if (!this.client.getViewAnchor(requestId)) {
+      const phase1Status = await this.client.trackViewability(syntheticDec, 10000, 0, true);
+      if (phase1Status < 200 || phase1Status >= 300) {
+        return { status: phase1Status, body: { ok: false, phase: 'anchor' } };
+      }
+    }
+    const status = await this.client.trackViewability(syntheticDec, 10000, 1000, true);
     return { status, body: { ok: status >= 200 && status < 300 } };
   }
 

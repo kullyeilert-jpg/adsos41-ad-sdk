@@ -37,6 +37,18 @@ class AdsosRewardedAd extends StatefulWidget {
   final bool? initiallyMuted;
   final bool darkMode;
   final bool verifyRewardWithServer;
+  /// True only when the host attaches a real video player driving [videoPlayerBuilder] / [onVideoEnded].
+  /// When a creative specifies `videoUrl` without a real player attached, the SDK refuses to
+  /// fabricate `vast_complete (10000 bps)` via a synthetic timer (R3-08 / A5-D5-12).
+  final bool hasAttachedVideoPlayer;
+  final Widget Function(
+    BuildContext context,
+    String videoUrl,
+    bool muted,
+    VoidCallback onMediaReady,
+    VoidCallback onVideoEnded,
+    VoidCallback onMediaError,
+  )? videoPlayerBuilder;
   final void Function(AdsosRewardItem reward)? onUserEarnedReward;
   final void Function(String reason)? onRewardRejected;
   final void Function(Uri target)? onOpenLanding;
@@ -53,6 +65,8 @@ class AdsosRewardedAd extends StatefulWidget {
     this.initiallyMuted,
     this.darkMode = true,
     this.verifyRewardWithServer = true,
+    this.hasAttachedVideoPlayer = false,
+    this.videoPlayerBuilder,
     this.onUserEarnedReward,
     this.onRewardRejected,
     this.onOpenLanding,
@@ -73,6 +87,8 @@ class _AdsosRewardedAdState extends State<AdsosRewardedAd> with WidgetsBindingOb
   AdsosRewardState _rewardState = AdsosRewardState.watching;
   bool _rewardEarned = false;
   bool _mediaFailed = false;
+  bool _mediaLoaded = false;
+  bool _impressionSent = false;
   bool _appActive = true;
   bool _dismissed = false;
   bool _feedbackOpen = false;
@@ -80,39 +96,63 @@ class _AdsosRewardedAdState extends State<AdsosRewardedAd> with WidgetsBindingOb
   Timer? _timer;
   DateTime? _shownAt;
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    final zc = AdsosZoneControls.parse(widget.decision['zoneControls'] ?? widget.decision['zone_controls']);
-    final rp = AdsosRewardPolicy.parse(widget.decision['rewardPolicy'] ?? widget.decision['reward_policy']);
-    _hasDecisionRewardPolicy = rp != null;
-    if (widget.rewardItem != null) {
-      _resolvedReward = widget.rewardItem!;
-    } else if (rp != null) {
-      _resolvedReward = AdsosRewardItem(type: rp.rewardItem, amount: rp.rewardAmount);
-    } else {
-      _resolvedReward = const AdsosRewardItem();
+  bool get _hasVideoCreative =>
+      (((widget.decision['videoUrl'] as String?) ?? (widget.decision['video_url'] as String?) ?? '').trim().isNotEmpty);
+
+  bool get _hasImageCreative =>
+      (((widget.decision['imageUrl'] as String?) ?? (widget.decision['image_url'] as String?) ?? '').trim().isNotEmpty);
+
+  bool get _hasRealVideoPlayer =>
+      widget.hasAttachedVideoPlayer || widget.videoPlayerBuilder != null;
+
+  void _emitRenderedImpressionOnce() {
+    if (_impressionSent || _mediaFailed || _dismissed) return;
+    _impressionSent = true;
+    widget.onShown?.call();
+    unawaited(
+      widget.client.trackImpressionWithAnchor(widget.decision, rendered: true).then<void>((_) {}).catchError((Object _) {}),
+    );
+  }
+
+  void handleMediaReady() {
+    if (!mounted || _mediaLoaded || _mediaFailed || _dismissed) return;
+    _mediaLoaded = true;
+    _emitRenderedImpressionOnce();
+    if (!_hasVideoCreative) {
+      _startStaticCountdownTimer();
     }
-    _totalSeconds = math.max(1, widget.durationSeconds);
-    _remainingSeconds = _totalSeconds;
-    _muted = widget.initiallyMuted ?? (zc?.videoStartMuted ?? false);
-    _shownAt = DateTime.now();
+  }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      widget.onShown?.call();
-      unawaited(
-        widget.client.trackImpressionWithAnchor(widget.decision, rendered: true).then<void>((_) {}).catchError((Object _) {}),
-      );
+  void handleVideoEnded() {
+    if (!mounted || _mediaFailed || _dismissed || _rewardEarned || !_hasRealVideoPlayer) return;
+    _timer?.cancel();
+    _timer = null;
+    if (!_mediaLoaded) {
+      _mediaLoaded = true;
+      _emitRenderedImpressionOnce();
+    }
+    if (_rewardState != AdsosRewardState.watching) return;
+    setState(() {
+      _remainingSeconds = 0;
+      _rewardState = widget.verifyRewardWithServer ? AdsosRewardState.verifying : AdsosRewardState.granted;
+      if (!widget.verifyRewardWithServer) _rewardEarned = true;
     });
+    if (widget.verifyRewardWithServer) {
+      unawaited(_verifyAndGrantReward(eventType: 'vast_complete'));
+    } else {
+      unawaited(widget.client.trackRewardComplete(widget.decision, eventType: 'vast_complete').catchError((Object _) => <String, dynamic>{}));
+      widget.onUserEarnedReward?.call(_resolvedReward);
+    }
+  }
 
+  void _startStaticCountdownTimer() {
+    if (_timer != null || _hasVideoCreative) return;
     _timer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
       if (!mounted) {
         t.cancel();
         return;
       }
-      if (!_appActive || !widget.client.isForeground || _mediaFailed) {
+      if (!_appActive || !widget.client.isForeground || _mediaFailed || !_mediaLoaded) {
         return;
       }
       var shouldVerify = false;
@@ -137,11 +177,44 @@ class _AdsosRewardedAdState extends State<AdsosRewardedAd> with WidgetsBindingOb
       });
       if (shouldVerify) {
         if (widget.verifyRewardWithServer) {
-          unawaited(_verifyAndGrantReward());
+          unawaited(_verifyAndGrantReward(eventType: 'reward_complete'));
         } else {
-          unawaited(widget.client.trackRewardComplete(widget.decision).catchError((Object _) => <String, dynamic>{}));
+          unawaited(widget.client.trackRewardComplete(widget.decision, eventType: 'reward_complete').catchError((Object _) => <String, dynamic>{}));
           widget.onUserEarnedReward?.call(_resolvedReward);
         }
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final zc = AdsosZoneControls.parse(widget.decision['zoneControls'] ?? widget.decision['zone_controls']);
+    final rp = AdsosRewardPolicy.parse(widget.decision['rewardPolicy'] ?? widget.decision['reward_policy']);
+    _hasDecisionRewardPolicy = rp != null;
+    if (widget.rewardItem != null) {
+      _resolvedReward = widget.rewardItem!;
+    } else if (rp != null) {
+      _resolvedReward = AdsosRewardItem(type: rp.rewardItem, amount: rp.rewardAmount);
+    } else {
+      _resolvedReward = const AdsosRewardItem();
+    }
+    _totalSeconds = math.max(1, widget.durationSeconds);
+    _remainingSeconds = _totalSeconds;
+    _muted = widget.initiallyMuted ?? (zc?.videoStartMuted ?? false);
+    _shownAt = DateTime.now();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_hasVideoCreative && !_hasRealVideoPlayer) {
+        // Honest video policy (R3-08 / A5-D5-12): never fabricate vast_complete via timer when no real video player is attached.
+        handleMediaError(posterOnly: true);
+        return;
+      }
+      if (!_hasVideoCreative && !_hasImageCreative) {
+        // Pure text/card rewarded unit has no remote media to await.
+        handleMediaReady();
       }
     });
   }
@@ -161,6 +234,12 @@ class _AdsosRewardedAdState extends State<AdsosRewardedAd> with WidgetsBindingOb
       _mediaFailed = true;
       _rewardState = AdsosRewardState.rejected;
     });
+    if (!_impressionSent) {
+      unawaited(widget.client.releaseOnNoRender(
+        widget.decision,
+        reason: posterOnly ? 'video_player_unavailable' : 'asset_load_error',
+      ).catchError((Object _) => 0));
+    }
     widget.onRewardRejected?.call(posterOnly ? 'poster_only' : 'media_error');
   }
 
@@ -174,7 +253,7 @@ class _AdsosRewardedAdState extends State<AdsosRewardedAd> with WidgetsBindingOb
     return raw == null ? '' : raw.toString().trim();
   }
 
-  Future<void> _verifyAndGrantReward() async {
+  Future<void> _verifyAndGrantReward({String? eventType}) async {
     if (_verifying || _dismissed || _mediaFailed || _rewardEarned) return;
     _verifying = true;
     final rawReqId = _decisionRequestId();
@@ -182,7 +261,7 @@ class _AdsosRewardedAdState extends State<AdsosRewardedAd> with WidgetsBindingOb
     final activeKey = rawReqId.isNotEmpty ? rawReqId : '${_mountToken}_$attemptSeq';
     _activeVerifyKey = activeKey;
     try {
-      final res = await widget.client.trackRewardComplete(widget.decision);
+      final res = await widget.client.trackRewardComplete(widget.decision, eventType: eventType);
       final reqMatches = rawReqId.isEmpty || _decisionRequestId() == rawReqId;
       if (!mounted || _dismissed || _mediaFailed || _rewardEarned || _activeVerifyKey != activeKey || !reqMatches) return;
       if (res['rewardClaimed'] == true) {
@@ -221,6 +300,9 @@ class _AdsosRewardedAdState extends State<AdsosRewardedAd> with WidgetsBindingOb
     _timer = null;
     _verifyAttemptSeq++;
     _activeVerifyKey = null;
+    if (!_impressionSent && !_mediaFailed) {
+      unawaited(widget.client.releaseOnNoRender(widget.decision, reason: 'rewarded_closed_unrendered').catchError((Object _) => 0));
+    }
     setState(() => _dismissed = true);
     widget.onDismissed?.call();
   }
@@ -416,12 +498,29 @@ class _AdsosRewardedAdState extends State<AdsosRewardedAd> with WidgetsBindingOb
                                   child: Stack(
                                     children: [
                                       Positioned.fill(
-                                        child: imageUrl.isNotEmpty
+                                        child: (videoUrl.isNotEmpty && widget.videoPlayerBuilder != null)
+                                            ? widget.videoPlayerBuilder!(
+                                                context,
+                                                videoUrl,
+                                                _muted,
+                                                handleMediaReady,
+                                                handleVideoEnded,
+                                                () => handleMediaError(posterOnly: false),
+                                              )
+                                            : imageUrl.isNotEmpty
                                             ? Image.network(
                                                 imageUrl,
                                                 fit: BoxFit.contain,
                                                 width: double.infinity,
                                                 height: 224,
+                                                frameBuilder: (BuildContext ctx, Widget child, int? frame, bool wasSynchronouslyLoaded) {
+                                                  if ((wasSynchronouslyLoaded || frame != null) && !_mediaLoaded && !_hasVideoCreative) {
+                                                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                      handleMediaReady();
+                                                    });
+                                                  }
+                                                  return child;
+                                                },
                                                 errorBuilder: (_, __, ___) {
                                                   WidgetsBinding.instance.addPostFrameCallback((_) {
                                                     handleMediaError(posterOnly: false);

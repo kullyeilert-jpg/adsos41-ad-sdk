@@ -188,10 +188,10 @@ object AdsosPlayIntegrity {
             val chain = ks.getCertificateChain(keyAlias)
                 ?: throw IllegalStateException("Key Attestation certificate chain unavailable")
             val encodedChain = chain.map { AdsosCryptoEnvelope.base64UrlEncode(it.encoded) }
-            val tok = encodedChain.joinToString(".")
+            // Server Key Attestation path requires cert_chain array with empty token ("").
             return TokenResult(
                 kind = KIND_ANDROID_KEY_ATTESTATION,
-                token = tok,
+                token = "",
                 requestHash = requestHash,
                 certChainDerB64 = encodedChain,
                 attestationTier = "key_attest",
@@ -210,24 +210,37 @@ object AdsosPlayIntegrity {
             runCatching { primaryProvider.prepare(cloudProjectNumber) }
         }
 
+        private fun isServerHexChallenge(value: String): Boolean =
+            value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
         fun obtainAttestation(
             brandId: String,
             appId: String,
             zoneId: String,
             nonce: String,
             tsMs: Long = System.currentTimeMillis(),
+            challenge: String = "",
         ): Pair<TokenResult, AdsosClient.DeviceAttestation> {
-            val reqHash = computeRequestHash(brandId, appId, zoneId, nonce, tsMs)
+            val trimmedChallenge = challenge.trim()
+            val trimmedNonce = nonce.trim()
+            val boundChallenge = trimmedChallenge.ifEmpty { trimmedNonce }
+            // Bind Standard Play Integrity requestHash directly to the server's 64-hex challenge
+            // so server verification (play_integrity_local.go) matches both requestHash and expectedNonce.
+            val reqHash = if (trimmedChallenge.isNotEmpty() || isServerHexChallenge(trimmedNonce)) {
+                boundChallenge
+            } else {
+                computeRequestHash(brandId, appId, zoneId, nonce, tsMs)
+            }
             val tokenRes = try {
-                primaryProvider.requestToken(reqHash, nonce)
+                primaryProvider.requestToken(reqHash, boundChallenge)
             } catch (primaryErr: Throwable) {
                 if (fallbackProvider != null) {
-                    fallbackProvider.requestToken(reqHash, nonce)
+                    fallbackProvider.requestToken(reqHash, boundChallenge)
                 } else {
                     throw primaryErr
                 }
             }
-            val tok = tokenRes.token
+            val tok = if (tokenRes.token.isNotEmpty()) tokenRes.token else tokenRes.certChainDerB64.joinToString(".")
             val att = AdsosClient.DeviceAttestation(
                 kind = tokenRes.kind,
                 token = tok,

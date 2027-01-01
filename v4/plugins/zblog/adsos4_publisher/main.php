@@ -55,15 +55,18 @@ if (isset($_SERVER['REQUEST_METHOD']) && strtoupper((string) $_SERVER['REQUEST_M
     }
     if (isset($zbp)) {
         $cfg = $zbp->Config('adsos4_publisher');
-        $cfg->display_origin = rtrim(trim((string) ($_POST['display_origin'] ?? '')), '/');
-        $cfg->publisher_api_origin = rtrim(trim((string) ($_POST['publisher_api_origin'] ?? '')), '/');
+        $rawDisplayOrigin = rtrim(trim((string) ($_POST['display_origin'] ?? '')), '/');
+        $rawPubApiOrigin = rtrim(trim((string) ($_POST['publisher_api_origin'] ?? '')), '/');
+        $cfg->display_origin = adsos4_zblog_is_valid_https_origin($rawDisplayOrigin) ? $rawDisplayOrigin : '';
+        $cfg->publisher_api_origin = adsos4_zblog_is_valid_https_origin($rawPubApiOrigin) ? $rawPubApiOrigin : '';
         foreach (['brand_id', 'proxy_secret', 'site_id', 'default_zone_id'] as $field) {
             $cfg->$field = trim((string) ($_POST[$field] ?? ''));
         }
         $cfg->format = trim((string) ($_POST['format'] ?? 'banner'));
         $cfg->locale = trim((string) ($_POST['locale'] ?? 'auto'));
         $cfg->cmp_enabled = !empty($_POST['cmp_enabled']);
-        $cfg->cmp_mode = trim((string) ($_POST['cmp_mode'] ?? 'auto'));
+        $postedCmpMode = strtolower(trim((string) ($_POST['cmp_mode'] ?? ($cfg->cmp_mode ?: 'auto'))));
+        $cfg->cmp_mode = in_array($postedCmpMode, ['auto', 'modal', 'off'], true) ? $postedCmpMode : 'auto';
         $cfg->anti_adblock_proxy = !empty($_POST['anti_adblock_proxy']);
         $zbp->SaveConfig('adsos4_publisher');
         $zbp->SetHint('good', 'AdsOS 4 settings saved.');
@@ -88,6 +91,13 @@ $formCsrf = isset($zbp) && method_exists($zbp, 'GetToken') ? (string) $zbp->GetT
         <tr><td>Ad Format</td><td><input type="text" name="format" value="<?php echo htmlspecialchars($s['format'], ENT_QUOTES, 'UTF-8'); ?>" style="width:240px" /></td></tr>
         <tr><td>Locale</td><td><input type="text" name="locale" value="<?php echo htmlspecialchars($s['locale'], ENT_QUOTES, 'UTF-8'); ?>" style="width:120px" /></td></tr>
         <tr><td>CMP Enabled</td><td><input type="checkbox" name="cmp_enabled" value="1" <?php echo $s['cmp_enabled'] ? 'checked' : ''; ?> /></td></tr>
+        <tr><td>CMP Mode</td><td>
+          <select name="cmp_mode">
+            <option value="auto" <?php echo $s['cmp_mode'] === 'auto' ? 'selected' : ''; ?>>Auto</option>
+            <option value="modal" <?php echo $s['cmp_mode'] === 'modal' ? 'selected' : ''; ?>>Modal</option>
+            <option value="off" <?php echo $s['cmp_mode'] === 'off' ? 'selected' : ''; ?>>Off</option>
+          </select>
+        </td></tr>
         <tr><td>Anti-Adblock First-Party Proxy</td><td><input type="checkbox" name="anti_adblock_proxy" value="1" <?php echo $s['anti_adblock_proxy'] ? 'checked' : ''; ?> /></td></tr>
       </table>
       <p><input type="submit" class="button" value="Save Settings" /></p>

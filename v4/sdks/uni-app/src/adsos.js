@@ -58,6 +58,65 @@ function sanitizePassbackHtml(html) {
   return out;
 }
 
+function isLoopbackHost(host) {
+  var h = String(host || '').toLowerCase().trim();
+  if (!h) return false;
+  if (h === 'localhost' || h === '::1' || h === '[::1]') return true;
+  return /^127(?:\.\d{1,3}){3}$/.test(h);
+}
+
+function extractUrlSchemeAndHost(rawUrl) {
+  var s = String(rawUrl || '').trim();
+  var m = s.match(/^([a-z][a-z0-9+.-]*):\/\/([^/?#]+)/i);
+  if (!m) return null;
+  var scheme = m[1].toLowerCase();
+  var authority = m[2];
+  var atIdx = authority.lastIndexOf('@');
+  if (atIdx >= 0) authority = authority.slice(atIdx + 1);
+  var host = authority;
+  if (host.charAt(0) === '[') {
+    var endBracket = host.indexOf(']');
+    host = endBracket > 0 ? host.slice(0, endBracket + 1) : host;
+  } else {
+    var colon = host.indexOf(':');
+    if (colon >= 0) host = host.slice(0, colon);
+  }
+  return { scheme: scheme, host: host.toLowerCase() };
+}
+
+function isSecurePlatformUrl(rawUrl, allowInsecureHttp) {
+  var parsed = extractUrlSchemeAndHost(rawUrl);
+  if (!parsed || !parsed.host) return false;
+  if (parsed.scheme === 'https') return true;
+  if (parsed.scheme === 'http') {
+    return Boolean(allowInsecureHttp) || isLoopbackHost(parsed.host);
+  }
+  return false;
+}
+
+function validateSpkiPins(pins) {
+  if (pins === undefined || pins === null) return true;
+  if (!Array.isArray(pins)) return false;
+  for (var i = 0; i < pins.length; i++) {
+    var p = String(pins[i] || '').trim();
+    if (!/^(?:sha256\/)?(?:[A-Za-z0-9+/]{43}=?|[0-9a-fA-F]{64})$/.test(p)) return false;
+  }
+  return true;
+}
+
+var MAX_CACHE_ENTRIES = 512;
+
+function setBoundedCache(obj, key, value) {
+  if (!key) return;
+  if (!Object.prototype.hasOwnProperty.call(obj, key)) {
+    var keys = Object.keys(obj);
+    if (keys.length >= MAX_CACHE_ENTRIES) {
+      delete obj[keys[0]];
+    }
+  }
+  obj[key] = value;
+}
+
 function parseQueryParams(rawUrl) {
   var s = String(rawUrl || '');
   var hashIdx = s.indexOf('#');
@@ -246,28 +305,39 @@ function parseDecision(status, body) {
   return { filled: true, decision: decision };
 }
 
-function normalizeEventsBatchTarget(raw, fallbackEndpoint) {
+function normalizeEventsBatchTarget(raw, fallbackEndpoint, allowInsecureHttp) {
   var val = String(raw || '').trim();
   if (!val || /[\u0000-\u001F\u007F]/.test(val)) return '';
   var base = String(fallbackEndpoint || '').replace(/\/+$/, '');
   if (val.charAt(0) === '/') {
     if (val.charAt(1) === '/' || val.charAt(1) === '\\') return '';
+    if (base && !isSecurePlatformUrl(base, allowInsecureHttp)) return '';
     if (/\/v1\/events\/batch(?:[/?#]|$)/i.test(val)) return base + val;
     return base + val.replace(/\/+$/, '') + '/v1/events/batch';
   }
-  if (!/^https?:\/\//i.test(val)) return '';
+  if (!isSecurePlatformUrl(val, allowInsecureHttp)) return '';
   var noHash = val.split('#')[0];
   var pathPart = noHash.split('?')[0].replace(/\/+$/, '');
   if (/\/v1\/events\/batch$/i.test(pathPart)) return noHash;
   return pathPart + '/v1/events/batch';
 }
 
+function sameOriginUrls(a, b) {
+  var pa = extractUrlSchemeAndHost(a);
+  var pb = extractUrlSchemeAndHost(b);
+  if (!pa || !pb) return false;
+  var ma = String(a || '').trim().match(/^([a-z][a-z0-9+.-]*:\/\/[^/?#]+)/i);
+  var mb = String(b || '').trim().match(/^([a-z][a-z0-9+.-]*:\/\/[^/?#]+)/i);
+  return Boolean(ma && mb && ma[1].toLowerCase() === mb[1].toLowerCase());
+}
+
 function resolveEventsBatchUrl(cfg, sdkConfig) {
   var c = cfg || {};
   var ep = String(c.endpoint || '').replace(/\/+$/, '');
+  var allowHttp = Boolean(c.allowInsecureHttp);
   var explicit = c.eventsBatchUrl || c.events_batch_url || c.eventsOrigin || c.events_origin || '';
   if (explicit) {
-    var normExplicit = normalizeEventsBatchTarget(explicit, ep);
+    var normExplicit = normalizeEventsBatchTarget(explicit, ep, allowHttp);
     if (normExplicit) return normExplicit;
   }
   var sc = sdkConfig || c.sdkConfig || null;
@@ -275,115 +345,216 @@ function resolveEventsBatchUrl(cfg, sdkConfig) {
     var epMap = sc.endpoints && typeof sc.endpoints === 'object' ? sc.endpoints : null;
     var fromCfg = (epMap && (epMap.events_batch || epMap.eventsBatch)) || sc.events_origin || sc.eventsOrigin || '';
     if (fromCfg) {
-      var normCfg = normalizeEventsBatchTarget(fromCfg, ep);
-      if (normCfg) return normCfg;
+      var normCfg = normalizeEventsBatchTarget(fromCfg, ep, allowHttp);
+      if (normCfg && (!c.requireSameOriginEvents || sameOriginUrls(normCfg, ep) || Boolean(c.appCryptoVerified))) {
+        return normCfg;
+      }
     }
   }
   return ep + '/v1/events/batch';
 }
 
+function parseMaybeJson(raw) {
+  if (typeof raw !== 'string') return raw;
+  try { return JSON.parse(raw); } catch (_) { return null; }
+}
+
+function readHeaderCaseInsensitive(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  var low = String(name || '').toLowerCase();
+  var keys = Object.keys(headers);
+  for (var i = 0; i < keys.length; i++) {
+    if (String(keys[i]).toLowerCase() === low) return String(headers[keys[i]] || '');
+  }
+  return '';
+}
+
 async function fetchSdkConfig(cfg) {
-  var base = String(cfg.endpoint || '').replace(/\/+$/, '');
+  var base = String((cfg && cfg.endpoint) || '').replace(/\/+$/, '');
+  if (!isSecurePlatformUrl(base, cfg && cfg.allowInsecureHttp)) {
+    throw new Error('adsos_insecure_endpoint: HTTPS required for non-loopback endpoints');
+  }
   var resp = await cfg.request({
     url: base + '/v1/sdk/config',
     method: 'GET',
     header: buildHeaders(cfg),
   });
-  var body = typeof resp.body === 'string'
-    ? (function () { try { return JSON.parse(resp.body); } catch (_) { return null; } })()
-    : resp.body;
+  var body = parseMaybeJson(resp.body);
   if (resp.status >= 200 && resp.status < 300 && body && typeof body === 'object') {
-    cfg.sdkConfig = body;
+    var tlsPins = body.spki_pins_sha256 || (body.tls && body.tls.spki_pins_sha256);
+    if (tlsPins !== undefined && !validateSpkiPins(tlsPins)) {
+      cfg.appCryptoConfig = null;
+      cfg.appCryptoVerified = false;
+      throw new Error('adsos_invalid_spki_pins');
+    }
     if (body.app_crypto && typeof body.app_crypto === 'object') {
+      if (body.app_crypto.spki_pins_sha256 !== undefined && !validateSpkiPins(body.app_crypto.spki_pins_sha256)) {
+        cfg.appCryptoConfig = null;
+        cfg.appCryptoVerified = false;
+        throw new Error('adsos_invalid_spki_pins');
+      }
       if (cfg.cryptoHook && typeof cfg.cryptoHook.verifyManifest === 'function') {
         var valid = await cfg.cryptoHook.verifyManifest(body.app_crypto);
-        cfg.appCryptoConfig = valid ? body.app_crypto : null;
+        if (!valid) {
+          cfg.appCryptoConfig = null;
+          cfg.appCryptoVerified = false;
+          throw new Error('adsos_manifest_verification_failed');
+        }
+        cfg.appCryptoConfig = body.app_crypto;
+        cfg.appCryptoVerified = true;
+      } else if (body.app_crypto.manifest_sig) {
+        cfg.appCryptoConfig = null;
+        cfg.appCryptoVerified = false;
+        throw new Error('adsos_manifest_verifier_required');
       } else {
         cfg.appCryptoConfig = body.app_crypto;
+        cfg.appCryptoVerified = false;
       }
     } else {
       cfg.appCryptoConfig = null;
+      cfg.appCryptoVerified = false;
     }
+    cfg.sdkConfig = body;
   }
   return { status: resp.status, body: body };
+}
+
+async function postProtectedRequest(cfg, url, httpPath, payload, opts) {
+  var o = opts || {};
+  if (!isSecurePlatformUrl(url, cfg && cfg.allowInsecureHttp)) {
+    throw new Error('adsos_insecure_endpoint: HTTPS required for non-loopback endpoints');
+  }
+  var attempt = 0;
+  var skewOffsetMs = typeof cfg._clockSkewOffsetMs === 'number' ? cfg._clockSkewOffsetMs : 0;
+  while (attempt < 2) {
+    attempt++;
+    var now = (cfg.now || Date.now)() + skewOffsetMs;
+    var hdr = buildHeaders(cfg, o.brandId);
+    var wireBody = payload;
+    var cryptoCfg = getAppCryptoConfig(cfg);
+    var cryptoMode = cryptoCfg ? String(cryptoCfg.mode || 'off').toLowerCase() : 'off';
+    var cryptoSession = null;
+    if (cryptoCfg && cryptoMode !== 'off') {
+      if (!cfg.cryptoHook || typeof cfg.cryptoHook.sealRequest !== 'function') {
+        if (cryptoMode === 'strict') {
+          throw new Error('adsos_app_crypto_hook_required');
+        }
+      } else {
+        var sealed = await cfg.cryptoHook.sealRequest({
+          plaintext: JSON.stringify(payload),
+          config: cryptoCfg,
+          brandId: resolveBrandId(cfg, o.brandId),
+          appId: String(o.appId || (payload && payload.app_id) || (cfg && cfg.appId) || ''),
+          zoneId: String(o.zoneId || (payload && payload.zoneId) || ''),
+          sdkVer: cfg.sdkVer || 'uni-app/4.2.0',
+          httpMethod: 'POST',
+          httpPath: httpPath,
+          tsMs: now,
+        });
+        if (sealed && sealed.envelope) {
+          wireBody = sealed.envelope;
+          cryptoSession = sealed.session || true;
+          hdr['Content-Type'] = 'application/vnd.adsos.enc.v1+json';
+          hdr['Accept'] = 'application/vnd.adsos.enc.v1+json';
+        } else if (cryptoMode === 'strict') {
+          throw new Error('adsos_app_crypto_seal_failed');
+        }
+      }
+    }
+    var resp = await cfg.request({
+      url: url,
+      method: 'POST',
+      header: hdr,
+      body: wireBody,
+    });
+    if (attempt === 1) {
+      if (resp.status === 426 || resp.status === 409) {
+        await fetchSdkConfig(cfg);
+        continue;
+      }
+      if (resp.status === 401) {
+        var srvTs = Number(readHeaderCaseInsensitive(resp.headers || resp.header, 'X-AdsOS-Server-Time-Ms'));
+        if (isFinite(srvTs) && srvTs > 0) {
+          skewOffsetMs = srvTs - (cfg.now || Date.now)();
+          cfg._clockSkewOffsetMs = skewOffsetMs;
+          continue;
+        }
+      }
+    }
+    var respBody = resp.body;
+    if (cryptoSession && cfg.cryptoHook && typeof cfg.cryptoHook.openResponse === 'function' && resp.status >= 200 && resp.status < 300) {
+      var maybeEnv = parseMaybeJson(respBody);
+      if (maybeEnv && typeof maybeEnv === 'object' && maybeEnv.v === 1 && typeof maybeEnv.ct === 'string') {
+        var opened = await cfg.cryptoHook.openResponse({
+          envelope: maybeEnv,
+          session: cryptoSession,
+          httpStatus: resp.status,
+        });
+        if (opened !== undefined && opened !== null) respBody = opened;
+      }
+    }
+    return { status: resp.status, body: respBody, headers: resp.headers || resp.header };
+  }
+  throw new Error('adsos_protected_request_exhausted');
 }
 
 async function requestAd(cfg, input) {
   var base = String(cfg.endpoint).replace(/\/$/, '');
   var now = (cfg.now || Date.now)();
   var payload = buildPayload(cfg, input, now);
-  var hdr = buildHeaders(cfg, input.brandId);
-  var wireBody = payload;
-  var cryptoCfg = getAppCryptoConfig(cfg);
-  var cryptoSession = null;
-  if (cryptoCfg && String(cryptoCfg.mode || 'off').toLowerCase() !== 'off' && cfg.cryptoHook && typeof cfg.cryptoHook.sealRequest === 'function') {
-    var sealed = await cfg.cryptoHook.sealRequest({
-      plaintext: JSON.stringify(payload),
-      config: cryptoCfg,
-      brandId: resolveBrandId(cfg, input.brandId),
-      appId: payload.app_id || '',
-      zoneId: input.zoneId || '',
-      sdkVer: cfg.sdkVer || 'uni-app/4.2.0',
-      httpMethod: 'POST',
-      httpPath: '/v1/ad/request',
-      tsMs: now,
-    });
-    if (sealed && sealed.envelope) {
-      wireBody = sealed.envelope;
-      cryptoSession = sealed.session || true;
-      hdr['Content-Type'] = 'application/vnd.adsos.enc.v1+json';
-      hdr['Accept'] = 'application/vnd.adsos.enc.v1+json';
-    }
-  }
-  var resp = await cfg.request({
-    url: base + '/v1/ad/request',
-    method: 'POST',
-    header: hdr,
-    body: wireBody,
+  var resp = await postProtectedRequest(cfg, base + '/v1/ad/request', '/v1/ad/request', payload, {
+    brandId: input.brandId,
+    appId: payload.app_id || '',
+    zoneId: input.zoneId || '',
   });
-  var respBody = resp.body;
-  if (cryptoSession && cfg.cryptoHook && typeof cfg.cryptoHook.openResponse === 'function' && resp.status === 200) {
-    var maybeEnv = typeof respBody === 'string'
-      ? (function () { try { return JSON.parse(respBody); } catch (_) { return null; } })()
-      : respBody;
-    if (maybeEnv && typeof maybeEnv === 'object' && maybeEnv.v === 1 && typeof maybeEnv.ct === 'string') {
-      var opened = await cfg.cryptoHook.openResponse({
-        envelope: maybeEnv,
-        session: cryptoSession,
-        httpStatus: resp.status,
-      });
-      if (opened) respBody = opened;
-    }
-  }
-  return parseDecision(resp.status, respBody);
+  return parseDecision(resp.status, resp.body);
 }
 
 async function postEventsBatch(cfg, events) {
-  return cfg.request({
-    url: resolveEventsBatchUrl(cfg),
-    method: 'POST',
-    header: buildHeaders(cfg),
-    body: { events: events },
-  });
+  var url = resolveEventsBatchUrl(cfg);
+  return postProtectedRequest(cfg, url, '/v1/events/batch', { events: events });
 }
 
-function buildVastUrl(cfg, siteId, zoneId, placement) {
+function appendConsentQueryParams(qParams, consent) {
+  if (!consent || typeof consent !== 'object') return;
+  var nc = normalizeConsent(consent);
+  if (nc.region && nc.region !== 'NONE') qParams.consent_region = nc.region;
+  if (nc.tcf) qParams.tcf = nc.tcf;
+  if (nc.gpp) qParams.gpp = nc.gpp;
+  if (nc.gppSid) qParams.gpp_sid = nc.gppSid;
+  if (nc.ccpa) qParams.ccpa = nc.ccpa;
+  if (nc.gpc) qParams.gpc = '1';
+  if (nc.withdrawn) qParams.consent_withdrawn = '1';
+  if (nc.denied) qParams.consent_denied = '1';
+}
+
+function buildVastUrl(cfg, siteId, zoneId, placement, consent) {
   var base = String(cfg.endpoint).replace(/\/$/, '');
   var qParams = { site: siteId || '', zone: zoneId || '', placement: placement || 'in_stream' };
   var brand = resolveBrandId(cfg);
   if (brand) qParams.brand_id = brand;
+  appendConsentQueryParams(qParams, consent);
   return base + '/v1/vast?' + buildQueryString(qParams);
+}
+
+function buildVmapUrl(cfg, siteId, zoneId, placement, consent) {
+  var base = String(cfg.endpoint).replace(/\/$/, '');
+  var qParams = { site: siteId || '', zone: zoneId || '', placement: placement || 'in_stream' };
+  var brand = resolveBrandId(cfg);
+  if (brand) qParams.brand_id = brand;
+  appendConsentQueryParams(qParams, consent);
+  return base + '/v1/vmap?' + buildQueryString(qParams);
 }
 
 async function releaseOnNoRender(cfg, decision, reason) {
   if (decision && decision.passback) return { status: 204 };
   var base = String(cfg.endpoint).replace(/\/$/, '');
   var proof = parseProof(decision.trackers.impression);
-  return cfg.request({
-    url: base + '/v1/reservations/release',
-    method: 'POST',
-    header: buildHeaders(cfg),
-    body: { request_id: proof.rid, exp: proof.exp, sig: proof.sig, reason: reason || 'no_render' },
+  return postProtectedRequest(cfg, base + '/v1/reservations/release', '/v1/reservations/release', {
+    request_id: proof.rid,
+    exp: proof.exp,
+    sig: proof.sig,
+    reason: reason || 'no_render',
   });
 }
 
@@ -395,10 +566,10 @@ function captureAnchorFromResp(requestId, resp) {
   if (!body || typeof body !== 'object') return;
   var first = Array.isArray(body.results) && body.results[0] ? body.results[0] : body;
   if (first && first.view_anchor_sig) {
-    viewAnchorCache[requestId] = {
+    setBoundedCache(viewAnchorCache, requestId, {
       viewAnchorSig: String(first.view_anchor_sig),
       firstViewableAt: String(first.first_viewable_at || ''),
-    };
+    });
   }
 }
 
@@ -412,7 +583,7 @@ async function trackImpression(cfg, decision, rendered) {
   var reqId = decision.requestId || proof.rid;
   var seed = decision.viewAnchorToken || decision.view_anchor_token || '';
   if (seed && reqId && !viewAnchorCache[reqId]) {
-    viewAnchorCache[reqId] = { viewAnchorSig: String(seed), firstViewableAt: '' };
+    setBoundedCache(viewAnchorCache, reqId, { viewAnchorSig: String(seed), firstViewableAt: '' });
   }
   var res = await postEventsBatch(cfg, [
     {
@@ -559,10 +730,16 @@ function resolveDualTrackClick(decision) {
   var landing = String(decision.resolvedLandingUrl || decision.resolved_landing_url || decision.landingUrl || '').trim();
   var redirectUrl = String(decision.clickRedirectUrl || decision.click_redirect_url || '').trim();
   var isHttpLanding = landing.indexOf('https://') === 0 || landing.indexOf('http://') === 0;
-  if (mode === 'redirect' || (!mode && !deepLink && redirectUrl && isHttpLanding)) {
+  var isRedirectMode = mode === 'redirect_only' || mode === 'force_302_redirect' || mode === 'redirect';
+  var isDirectMode = mode === 'direct_with_beacon' || mode === 'direct_resolved_url' || mode === 'direct_async';
+  var isAutoMode = !mode || mode === 'dual_track_auto';
+  if (isRedirectMode || (isAutoMode && !deepLink && redirectUrl && isHttpLanding)) {
     if (redirectUrl.indexOf('https://') === 0 || redirectUrl.indexOf('http://') === 0) {
       return { mode: 'redirect', url: redirectUrl, shouldPostAsyncClick: false, clickId: clickId };
     }
+  }
+  if (!isDirectMode && !isAutoMode && !isRedirectMode) {
+    // Unknown explicit enum: fail safely to direct landing with async click beacon.
   }
   var safeTarget = resolveSafeLanding(decision);
   if (!safeTarget) return null;
@@ -577,37 +754,27 @@ function resolveDualTrackClick(decision) {
 async function requestAttestationChallenge(cfg, input) {
   var base = String(cfg.endpoint).replace(/\/$/, '');
   var inp = input || {};
-  var resp = await cfg.request({
-    url: base + '/v1/attestation/challenge',
-    method: 'POST',
-    header: buildHeaders(cfg, inp.brandId),
-    body: {
-      platform: inp.platform || 'wechat',
-      publisher_id: inp.publisherId || '',
-      app_id: inp.appId || '',
-      key_id: inp.keyId || undefined,
-    },
-  });
+  var resp = await postProtectedRequest(cfg, base + '/v1/attestation/challenge', '/v1/attestation/challenge', {
+    platform: inp.platform || 'wechat',
+    publisher_id: inp.publisherId || '',
+    app_id: inp.appId || '',
+    key_id: inp.keyId || undefined,
+  }, { brandId: inp.brandId, appId: inp.appId || '' });
   var body = typeof resp.body === 'string' ? JSON.parse(resp.body || '{}') : (resp.body || {});
-  return { status: resp.status, nonceId: String(body.nonce_id || ''), body: body };
+  return { status: resp.status, nonceId: String(body.nonce_id || ''), challenge: String(body.challenge || ''), body: body };
 }
 
 async function verifyAttestation(cfg, input) {
   var base = String(cfg.endpoint).replace(/\/$/, '');
   var inp = input || {};
   var plat = inp.platform || 'wechat';
-  var resp = await cfg.request({
-    url: base + '/v1/attestation/verify',
-    method: 'POST',
-    header: buildHeaders(cfg, inp.brandId),
-    body: {
-      platform: plat,
-      publisher_id: inp.publisherId || '',
-      app_id: inp.appId || '',
-      nonce_id: inp.nonceId || '',
-      token: inp.token || '',
-    },
-  });
+  var resp = await postProtectedRequest(cfg, base + '/v1/attestation/verify', '/v1/attestation/verify', {
+    platform: plat,
+    publisher_id: inp.publisherId || '',
+    app_id: inp.appId || '',
+    nonce_id: inp.nonceId || '',
+    token: inp.token || '',
+  }, { brandId: inp.brandId, appId: inp.appId || '' });
   var kindMap = { wechat: 'wechat_session', alipay: 'alipay_auth', douyin: 'douyin_session', ios: 'app_attest', android: 'play_integrity' };
   return {
     status: resp.status,
@@ -711,7 +878,7 @@ function recordCreativeClickHide(decision, nowMs) {
   var sec = Number(decision && (decision.hideAfterClickSec != null ? decision.hideAfterClickSec : decision.hide_after_click_sec));
   var key = creativeHideKey(decision);
   if (!key || !isFinite(sec) || sec <= 0) return false;
-  hiddenCreativeExpiry[key] = (typeof nowMs === 'number' ? nowMs : Date.now()) + Math.floor(sec) * 1000;
+  setBoundedCache(hiddenCreativeExpiry, key, (typeof nowMs === 'number' ? nowMs : Date.now()) + Math.floor(sec) * 1000);
   return true;
 }
 
@@ -904,7 +1071,7 @@ async function trackVastComplete(cfg, decision, completionPctBps, eventType) {
     ]);
     var parsed = Object.assign({}, resp, parseRewardClaimResult(resp, decision));
     if (reqKey && parsed.rewardClaimed) {
-      claimedRewardRequests[reqKey] = true;
+      setBoundedCache(claimedRewardRequests, reqKey, true);
     }
     return parsed;
   })();
@@ -944,6 +1111,9 @@ module.exports = {
   requestAd: requestAd,
   postEventsBatch: postEventsBatch,
   buildVastUrl: buildVastUrl,
+  buildVmapUrl: buildVmapUrl,
+  isSecurePlatformUrl: isSecurePlatformUrl,
+  validateSpkiPins: validateSpkiPins,
   releaseOnNoRender: releaseOnNoRender,
   trackImpression: trackImpression,
   trackViewability: trackViewability,

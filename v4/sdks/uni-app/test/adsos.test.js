@@ -445,3 +445,88 @@ test('uni-app Wave 15: platform integrity collection and app_crypto config/hook 
   assert.equal(inner.mobile_signals.platform, 'android');
   assert.equal(inner.app_id, 'com.demo.uni');
 });
+
+test('uni-app R3 hardening: all 5 protected routes encrypted + HTTP 426 auto-fetch retry + fail-closed manifest + canonical click enums + VAST/VMAP consent + HTTPS', async () => {
+  const seen = [];
+  const sealedPaths = [];
+  let firstBatch = true;
+  const appCrypto = {
+    version: 1,
+    active_kid: 'k_uni_r3',
+    mode: 'strict',
+    keys: [{ kid: 'k_uni_r3', alg: 'P256-HKDF-SHA256-AES256GCM', pub: 'pub123' }],
+  };
+  const cfg = {
+    endpoint: 'https://display.example.com',
+    appId: 'com.demo.uni',
+    cryptoHook: {
+      verifyManifest: () => true,
+      sealRequest: async ({ plaintext, config, httpPath }) => {
+        sealedPaths.push(httpPath);
+        return { envelope: { v: 1, kid: config.active_kid, ct: plaintext }, session: { ok: true } };
+      },
+      openResponse: async ({ envelope }) => envelope.ct,
+    },
+    request: async (opts) => {
+      seen.push(opts);
+      if (opts.url.endsWith('/v1/sdk/config')) {
+        return { status: 200, body: { ok: true, app_crypto: appCrypto } };
+      }
+      if (opts.url.endsWith('/v1/events/batch') && firstBatch) {
+        firstBatch = false;
+        return { status: 426, body: { ok: false, error: 'encryption_required' } };
+      }
+      if (opts.url.endsWith('/v1/attestation/challenge')) {
+        return { status: 200, body: { v: 1, kid: 'k_uni_r3', ct: JSON.stringify({ ok: true, nonce_id: 'n_r3', challenge: 'a'.repeat(64) }) } };
+      }
+      return { status: 200, body: { v: 1, kid: 'k_uni_r3', ct: JSON.stringify({ ok: true }) } };
+    },
+  };
+
+  // Start WITHOUT crypto config -> /v1/events/batch gets 426 -> auto-fetches /v1/sdk/config -> retries encrypted!
+  const dec = {
+    requestId: 'r_uni_426',
+    trackers: {
+      impression: 'https://display.example.com/i?rid=r_uni_426&exp=9&sig=s',
+      viewability: 'https://display.example.com/v?rid=r_uni_426&exp=9&sig=s',
+      click: 'https://display.example.com/c?rid=r_uni_426&exp=9&sig=s',
+    },
+  };
+  const impRes = await adsos.trackImpression(cfg, dec, true);
+  assert.equal(impRes.status, 200);
+  await adsos.requestAttestationChallenge(cfg, { platform: 'android', publisherId: 'p1', appId: 'com.demo.uni' });
+  await adsos.verifyAttestation(cfg, { platform: 'android', publisherId: 'p1', appId: 'com.demo.uni', nonceId: 'n_r3', token: 'tok' });
+  await adsos.releaseOnNoRender(cfg, dec, 'no_render');
+  assert.deepEqual(sealedPaths, ['/v1/events/batch', '/v1/attestation/challenge', '/v1/attestation/verify', '/v1/reservations/release']);
+
+  // Fail-closed manifest verification MUST throw and clear appCryptoConfig
+  const badCfg = {
+    endpoint: 'https://display.example.com',
+    cryptoHook: { verifyManifest: () => false },
+    request: async () => ({ status: 200, body: { ok: true, app_crypto: appCrypto } }),
+  };
+  await assert.rejects(() => adsos.fetchSdkConfig(badCfg), /adsos_manifest_verification_failed/);
+  assert.equal(adsos.getAppCryptoConfig(badCfg), null);
+
+  // HTTPS enforcement (non-loopback HTTP rejected)
+  await assert.rejects(() => adsos.requestAd({ endpoint: 'http://evil.example', request: async () => ({ status: 200, body: '{}' }) }, { siteId: 's1', zoneId: 'z1' }), /HTTPS required/);
+
+  // Canonical 5 Go clickNavigationMode enums
+  const clickDec = { clickId: 'c1', clickRedirectUrl: 'https://ads.example/c', resolvedLandingUrl: 'https://adv.example/l' };
+  assert.equal(adsos.resolveDualTrackClick(Object.assign({}, clickDec, { clickNavigationMode: 'redirect_only' })).mode, 'redirect');
+  assert.equal(adsos.resolveDualTrackClick(Object.assign({}, clickDec, { clickNavigationMode: 'force_302_redirect' })).mode, 'redirect');
+  assert.equal(adsos.resolveDualTrackClick(Object.assign({}, clickDec, { clickNavigationMode: 'direct_with_beacon' })).mode, 'direct_async');
+  assert.equal(adsos.resolveDualTrackClick(Object.assign({}, clickDec, { clickNavigationMode: 'direct_resolved_url' })).mode, 'direct_async');
+  assert.equal(adsos.resolveDualTrackClick(Object.assign({}, clickDec, { clickNavigationMode: 'dual_track_auto' })).mode, 'redirect');
+
+  // VAST & VMAP consent forwarding
+  const vUrl = adsos.buildVastUrl({ endpoint: 'https://ads.example' }, 's1', 'z1', 'in_stream', { region: 'GDPR', tcf: 'TCF_UNI', gpp: 'GPP_UNI', withdrawn: true, denied: true });
+  assert.match(vUrl, /tcf=TCF_UNI/);
+  assert.match(vUrl, /gpp=GPP_UNI/);
+  assert.match(vUrl, /consent_withdrawn=1/);
+  assert.match(vUrl, /consent_denied=1/);
+  const vmapUrl = adsos.buildVmapUrl({ endpoint: 'https://ads.example' }, 's1', 'z1', 'in_stream', { region: 'CCPA', ccpa: '1YNN', gpc: true });
+  assert.match(vmapUrl, /\/v1\/vmap\?/);
+  assert.match(vmapUrl, /ccpa=1YNN/);
+  assert.match(vmapUrl, /gpc=1/);
+});

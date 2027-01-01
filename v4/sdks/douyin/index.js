@@ -33,6 +33,8 @@ class AdsosDouyinClient {
       this.brandId = String(cfg.brandId || cfg.brand_id || '').trim();
       this.eventsOrigin = String(cfg.eventsOrigin || cfg.events_origin || cfg.eventsBatchUrl || '').trim();
       this.sdkConfig = (cfg.sdkConfig && typeof cfg.sdkConfig === 'object') ? cfg.sdkConfig : null;
+      this.allowInsecureHttp = Boolean(cfg.allowInsecureHttp);
+      this.cryptoHook = cfg.cryptoHook || null;
     } else {
       let optsObj = options && typeof options === 'object' ? options : null;
       let resolvedBrand = brandId;
@@ -45,6 +47,11 @@ class AdsosDouyinClient {
       this.brandId = String(resolvedBrand || '').trim();
       this.eventsOrigin = String((optsObj && (optsObj.eventsOrigin || optsObj.events_origin || optsObj.eventsBatchUrl)) || '').trim();
       this.sdkConfig = (optsObj && optsObj.sdkConfig && typeof optsObj.sdkConfig === 'object') ? optsObj.sdkConfig : null;
+      this.allowInsecureHttp = Boolean(optsObj && optsObj.allowInsecureHttp);
+      this.cryptoHook = (optsObj && optsObj.cryptoHook) || null;
+    }
+    if (this.endpoint && !core.isSecurePlatformUrl(this.endpoint, this.allowInsecureHttp)) {
+      throw new Error('adsos_insecure_endpoint: HTTPS required for non-loopback endpoints');
     }
   }
 
@@ -56,6 +63,8 @@ class AdsosDouyinClient {
       eventsOrigin: this.eventsOrigin,
       sdkConfig: this.sdkConfig,
       brandId: brand,
+      allowInsecureHttp: this.allowInsecureHttp,
+      cryptoHook: this.cryptoHook,
       request(opts) {
         if (typeof fetch === 'function' && !self.transport) {
           return fetch(opts.url, {
