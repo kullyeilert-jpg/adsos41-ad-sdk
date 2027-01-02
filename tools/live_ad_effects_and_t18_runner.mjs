@@ -129,11 +129,6 @@ export function normalizeOriginUrl(raw) {
   }
 }
 
-// Single-attempt fail-fast network policy (TO-01 / C-08: zero silent retry masking).
-export async function retryOnTransientNetworkError(fn) {
-  return await fn(0);
-}
-
 export function parseArgs(argv) {
   const out = {
     suite: 'all',
@@ -3819,26 +3814,22 @@ async function runSelfTest() {
   // 1. CLI arg parser + standard-port-443 normalization + default 30 zones + exact 6-group CN10 site_id mapping check
   assert.equal(normalizeOriginUrl('https://display.g41.greenpng.cc:443/'), 'https://display.g41.greenpng.cc');
   assert.equal(normalizeOriginUrl('https://news-ov.g41.greenpng.cc/'), 'https://news-ov.g41.greenpng.cc');
-  let retryCalls = 0;
-  await assert.rejects(
-    retryOnTransientNetworkError(async () => {
-      retryCalls++;
-      const e = new Error('transient reset');
-      e.code = 'ECONNRESET';
-      throw e;
-    }),
-    /transient reset/,
-  );
-  assert.equal(retryCalls, 1, 'transient network error must fail fast on 1st attempt (no silent retry)');
-  let assertCalls = 0;
-  await assert.rejects(
-    retryOnTransientNetworkError(async () => {
-      assertCalls++;
-      throw new Error('visual_assertion_failed');
-    }),
-    /visual_assertion_failed/,
-  );
-  assert.equal(assertCalls, 1, 'non-network/assertion failures must NEVER be retried');
+  // Single-attempt fail-fast HTTP policy: immediate socket reset must fail on attempt 1 with zero retries.
+  {
+    let acceptCount = 0;
+    const resetSrv = http.createServer((req, res) => {
+      acceptCount++;
+      res.socket.destroy();
+    });
+    await new Promise((resolve) => resetSrv.listen(0, '127.0.0.1', resolve));
+    const resetPort = resetSrv.address().port;
+    try {
+      await assert.rejects(nodeHttpRequest('GET', `http://127.0.0.1:${resetPort}/fail-fast`));
+      assert.equal(acceptCount, 1, 'transient socket reset must fail fast on 1st attempt (no silent retry)');
+    } finally {
+      await new Promise((resolve) => resetSrv.close(resolve));
+    }
+  }
 
   const parsed = parseArgs([
     'node',
