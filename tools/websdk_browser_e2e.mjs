@@ -4190,27 +4190,61 @@ async function runLiveClusterMode(args, pw) {
         }
         return out;
       });
-      for (const s of candidateSlots) {
+      const orderedCandidateSlots = [
+        ...candidateSlots.filter((s) => s.isFixedOverlay),
+        ...candidateSlots.filter((s) => !s.isFixedOverlay),
+      ];
+      for (const s of orderedCandidateSlots) {
         const targetSel = s.isFixedOverlay ? `#${s.id} [data-adsos-format]` : `#${s.id}`;
         const slotLoc = pubPage.locator(targetSel).first();
-        await slotLoc.evaluate((el) => {
-          try { el.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch (_) {}
-        }).catch(() => {});
-        await slotLoc.scrollIntoViewIfNeeded().catch(() => {});
-        await pubPage.waitForTimeout(s.hasVideo ? 800 : 250);
+        if ((await slotLoc.count().catch(() => 0)) === 0) {
+          liveSlotVisualAudits.push({
+            formatName: `live_${s.id}`,
+            ok: false,
+            failures: [
+              `collapsed_or_hidden_filled_slot(selector=${targetSel},visible=false,box=null)`,
+            ],
+          });
+          continue;
+        }
+        if (s.isFixedOverlay) {
+          await pubPage.evaluate(() => {
+            try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (_) { window.scrollTo(0, 0); }
+            try { window.dispatchEvent(new Event('scroll')); } catch (_) {}
+          }).catch(() => {});
+          await pubPage.waitForTimeout(350);
+        } else {
+          await slotLoc.evaluate((el) => {
+            try { el.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch (_) {}
+          }).catch(() => {});
+          await slotLoc.scrollIntoViewIfNeeded().catch(() => {});
+          await pubPage.waitForTimeout(s.hasVideo ? 800 : 250);
+        }
         // Ensure nested HTML5 bundle iframe sub-resources (style.css / images) finish loading over cross-region TLS before overflow audit
-        if (s.id.includes('html5')) {
+        if (s.id.includes('html5') && (await pubPage.locator(`#${s.id} iframe`).count().catch(() => 0)) > 0) {
           const fEl = await pubPage.locator(`#${s.id} iframe`).first().elementHandle().catch(() => null);
           const fObj = fEl ? await fEl.contentFrame().catch(() => null) : null;
           if (fObj) {
             await fObj.waitForLoadState('load', { timeout: 6000 }).catch(() => {});
-            const innerEl = await fObj.locator('iframe').first().elementHandle().catch(() => null);
-            const innerObj = innerEl ? await innerEl.contentFrame().catch(() => null) : null;
-            if (innerObj) {
-              await innerObj.waitForLoadState('load', { timeout: 6000 }).catch(() => {});
+            if ((await fObj.locator('iframe').count().catch(() => 0)) > 0) {
+              const innerEl = await fObj.locator('iframe').first().elementHandle().catch(() => null);
+              const innerObj = innerEl ? await innerEl.contentFrame().catch(() => null) : null;
+              if (innerObj) {
+                await innerObj.waitForLoadState('load', { timeout: 6000 }).catch(() => {});
+              }
             }
             await pubPage.waitForTimeout(300);
           }
+        }
+        if ((await slotLoc.count().catch(() => 0)) === 0) {
+          liveSlotVisualAudits.push({
+            formatName: `live_${s.id}`,
+            ok: false,
+            failures: [
+              `collapsed_or_hidden_filled_slot(selector=${targetSel},visible=false,box=null)`,
+            ],
+          });
+          continue;
         }
         const sBox = await slotLoc.boundingBox().catch(() => null);
         const sVis = await slotLoc.isVisible().catch(() => false);

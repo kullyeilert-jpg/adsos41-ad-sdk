@@ -3350,8 +3350,7 @@
       'var bodyTxt=String((document.body&&document.body.textContent)||"").replace(/\\s+/g,"");' +
       'var hasVisualEl=Boolean(document.querySelector&&document.querySelector("svg,canvas,a,button,img,video,audio"));' +
       'if(!bodyTxt&&!hasVisualEl){reportRender(false,"asset_empty_html","error");return;}' +
-      'if(document.readyState==="complete"||typeof window==="undefined"||typeof window.addEventListener!=="function"){reportRender(true,"","html");}' +
-      'else{window.addEventListener("load",function(){reportRender(true,"","html");},{once:true});}' +
+      'reportRender(true,"","html");' +
       'return;}' +
       'var pending=0,failed=false,failReason="asset_broken_image",renderMode="media";' +
       'function pruneBrokenDpaCard(im){' +
