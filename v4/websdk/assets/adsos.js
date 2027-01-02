@@ -5437,6 +5437,12 @@
       function submitFeedback(action, reasonCode) {
         var ep = String(endpoint || opts.endpoint || decision.displayOrigin || '').trim();
         var brandId = opts.brandId || opts.brand_id || decision.brandId || decision.brand_id || '';
+        var userKey = String(
+          opts.user_key || opts.userKey ||
+          (opts.session && (opts.session.userKey || opts.session.user_key)) ||
+          (opts.config && (opts.config.userKey || opts.config.user_key)) ||
+          decision.userKey || decision.user_key || ''
+        ).trim();
         var fetchImpl = opts.fetchImpl || (typeof fetch === 'function' ? fetch : null);
         var payload = {
           request_id: decision.requestId || decision.request_id || '',
@@ -5451,6 +5457,7 @@
           page_url: sanitizeFeedbackPageUrl(typeof location !== 'undefined' ? location.href : ''),
         };
         if (brandId) payload.brand_id = brandId;
+        if (userKey) payload.user_key = userKey;
         var reqHeaders = { 'Content-Type': 'application/json' };
         if (brandId) reqHeaders['X-AdsOS-Brand-ID'] = brandId;
         var feedbackUrl = ep ? buildEndpointUrl(ep, SDK_PATHS.adFeedback) : '';
@@ -8591,7 +8598,7 @@
         consent: normalizedConsent,
         cmp_receipt_id: cmpReceiptId || undefined,
         visitorId: rtVisitorId || undefined,
-        userKey: c.userKey || '',
+        userKey: String(c.userKey || c.user_key || config.userKey || config.user_key || '').trim(),
         sessionId: c.sessionId || '',
         probe_session_id: probe.probe_session_id || undefined,
         sealed_evidence: probe.sealed_evidence || undefined,
@@ -8645,6 +8652,7 @@
           requestId: d.requestId || requestId,
           decision: d,
           sdkConfig: resolvedSdkConfig,
+          userKey: String(c.userKey || c.user_key || config.userKey || config.user_key || '').trim(),
           probeSessionId: probe.probe_session_id || '',
           sealedEvidence: probe.sealed_evidence || '',
           impProof: parseProofFromUrl(trk.impression || ''),
@@ -8930,7 +8938,7 @@
         consent: normalizedConsent,
         cmp_receipt_id: cmpReceiptId || undefined,
         visitorId: rtVisitorId || undefined,
-        userKey: c.userKey || '',
+        userKey: String(c.userKey || c.user_key || config.userKey || config.user_key || '').trim(),
         sessionId: c.sessionId || '',
         probe_session_id: probe.probe_session_id || undefined,
         sealed_evidence: probe.sealed_evidence || undefined,
@@ -9015,7 +9023,7 @@
         action: fb.action || 'report',
         comment: fb.comment || '',
         page_url: stripVisitorPageUrlQuery(fb.page_url || fb.pageUrl || (typeof location !== 'undefined' ? location.href : '')),
-        user_key: fb.user_key || fb.userKey || '',
+        user_key: fb.user_key || fb.userKey || session.userKey || config.userKey || config.user_key || '',
       };
       if (brandId) payload.brand_id = brandId;
       var reqHeaders = { 'Content-Type': 'application/json' };
@@ -9992,6 +10000,7 @@
               if (slotSess) {
                 slotSess.decision = d;
                 slotSess.requestId = d.requestId || '';
+                slotSess.userKey = String((cfg && (cfg.userKey || cfg.user_key)) || '').trim();
                 slotSess.impProof = parseProofFromUrl(trk.impression || '');
                 slotSess.viewProof = parseProofFromUrl(trk.viewability || '');
                 slotSess.clickProof = parseProofFromUrl(trk.click || '');
