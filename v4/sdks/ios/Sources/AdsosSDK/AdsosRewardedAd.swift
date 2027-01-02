@@ -524,8 +524,8 @@ public final class AdsosRewardedOverlayView: UIView {
             videoPlaceholderLabel.isHidden = true
             let expectedReq = decision.requestId
             Task { [weak self] in
-                let session = AdsosClient.makeDefaultSecureSession(ephemeral: true)
-                guard let (data, _) = try? await session.data(from: imgUrl), let img = UIImage(data: data) else {
+                guard let data = try? await AdsosClient.fetchRemoteMediaData(from: imgUrl),
+                      let img = UIImage(data: data) else {
                     await MainActor.run {
                         guard let self, self.activeDecisionRef?.requestId == expectedReq else { return }
                         self.onMediaLoadFailed?()

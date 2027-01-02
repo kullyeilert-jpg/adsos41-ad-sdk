@@ -13,6 +13,8 @@ public final class AdsosClient {
     public enum AdsosError: Error, Equatable {
         case insecureEndpoint(String)
         case manifestVerificationFailed(String)
+        case mediaFetchFailed(statusCode: Int)
+        case invalidMediaData
     }
 
     public struct AttestationChallenge: Equatable {
@@ -124,8 +126,83 @@ public final class AdsosClient {
         }
     }
 
+    private static let sharedMediaSession: URLSession = makeDefaultSecureSession(ephemeral: true)
+
     public static func makeDefaultSecureSession(ephemeral: Bool = false) -> URLSession {
         return URLSession(configuration: makeDefaultSecureConfiguration(ephemeral: ephemeral))
+    }
+
+    public static func isTransientMediaTransportError(_ error: Error) -> Bool {
+        guard let urlError = error as? URLError else { return false }
+        switch urlError.code {
+        case .timedOut,
+             .cannotFindHost,
+             .cannotConnectToHost,
+             .networkConnectionLost,
+             .dnsLookupFailed,
+             .notConnectedToInternet:
+            return true
+        default:
+            return false
+        }
+    }
+
+    public static func fetchRemoteMediaData(
+        from url: URL,
+        using session: URLSession? = nil,
+        maxRetries: Int = 2,
+        retryDelaysNs: [UInt64] = [250_000_000, 500_000_000]
+    ) async throws -> Data {
+        guard isSecurePlatformURL(url) else {
+            throw AdsosError.insecureEndpoint("AdsOS media URL requires https:// (or loopback http://): \(url.absoluteString)")
+        }
+        let activeSession = session ?? sharedMediaSession
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.httpShouldHandleCookies = false
+        let boundedRetries = max(0, maxRetries)
+        for attempt in 0...boundedRetries {
+            try Task.checkCancellation()
+            do {
+                let (data, response) = try await activeSession.data(for: req)
+                guard let http = response as? HTTPURLResponse else {
+                    throw URLError(.badServerResponse)
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    throw AdsosError.mediaFetchFailed(statusCode: http.statusCode)
+                }
+                guard !data.isEmpty else {
+                    throw AdsosError.invalidMediaData
+                }
+                return data
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                guard attempt < boundedRetries, isTransientMediaTransportError(error) else {
+                    throw error
+                }
+                let delayNs = attempt < retryDelaysNs.count
+                    ? retryDelaysNs[attempt]
+                    : (retryDelaysNs.last ?? 500_000_000)
+                if delayNs > 0 {
+                    try await Task.sleep(nanoseconds: delayNs)
+                }
+            }
+        }
+        throw URLError(.unknown)
+    }
+
+    public func fetchRemoteMediaData(
+        from url: URL,
+        maxRetries: Int = 2,
+        retryDelaysNs: [UInt64] = [250_000_000, 500_000_000]
+    ) async throws -> Data {
+        return try await Self.fetchRemoteMediaData(
+            from: url,
+            using: self.session,
+            maxRetries: maxRetries,
+            retryDelaysNs: retryDelaysNs
+        )
     }
 
     public struct Consent: Codable {

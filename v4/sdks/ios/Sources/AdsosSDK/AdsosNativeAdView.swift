@@ -144,7 +144,10 @@ public final class AdsosNativeAdView: UIView {
     private var activeDecision: AdsosClient.Decision?
     private var activeInput: AdsosClient.AdInput?
     private var rendered = false
+    private var renderFailed = false
     private var renderedAt: Date?
+    private var imageLoadTask: Task<Void, Never>?
+    public private(set) var lastMediaLoadError: Error?
     public private(set) var activeStyleTokens: AdsosStyleTokens = AdsosStyleTokens.defaults()
     public var locale: String = "en"
 
@@ -418,8 +421,12 @@ public final class AdsosNativeAdView: UIView {
 
     public func load(_ input: AdsosClient.AdInput) {
         activeInput = input
+        imageLoadTask?.cancel()
+        imageLoadTask = nil
         rendered = false
+        renderFailed = false
         renderedAt = nil
+        lastMediaLoadError = nil
         adPillView.isHidden = true
         closeButton.isHidden = true
         feedbackOverlay.isHidden = true
@@ -450,7 +457,13 @@ public final class AdsosNativeAdView: UIView {
     }
 
     public func bind(_ decision: AdsosClient.Decision) {
+        imageLoadTask?.cancel()
+        imageLoadTask = nil
         activeDecision = decision
+        rendered = false
+        renderFailed = false
+        renderedAt = nil
+        lastMediaLoadError = nil
         let tokens = AdsosStyleTokens.resolve(for: decision, traitCollection: traitCollection)
         applyStyleTokens(tokens)
 
@@ -548,22 +561,22 @@ public final class AdsosNativeAdView: UIView {
             mediaHeightConstraint?.constant = 96
         }
 
+        let needsPixelGate = (decision.zoneControls?.appNativeRequireViewport1px == true)
         if let imgUrl = AdsosMraidBridge.isValidHttpsURL(decision.imageUrl) {
+            mediaImageView.image = nil
             mediaImageView.isHidden = false
-            loadRemoteImage(imgUrl, expectedRequestId: decision.requestId)
+            applyBlockOrder(tokens.layout.sanitizedBlockOrder())
+            loadRemoteImage(imgUrl, expectedRequestId: decision.requestId, needsPixelGate: needsPixelGate)
         } else {
             mediaImageView.image = nil
             mediaImageView.isHidden = false
-        }
-
-        applyBlockOrder(tokens.layout.sanitizedBlockOrder())
-
-        let needsPixelGate = (decision.zoneControls?.appNativeRequireViewport1px == true)
-        if !rendered && (!needsPixelGate || window != nil) {
-            rendered = true
-            renderedAt = Date()
-            Task { [client] in
-                _ = try? await client.trackImpressionWithAnchor(decision, rendered: true)
+            applyBlockOrder(tokens.layout.sanitizedBlockOrder())
+            if !rendered && (!needsPixelGate || window != nil) {
+                rendered = true
+                renderedAt = Date()
+                Task { [client] in
+                    _ = try? await client.trackImpressionWithAnchor(decision, rendered: true)
+                }
             }
         }
     }
@@ -655,13 +668,20 @@ public final class AdsosNativeAdView: UIView {
         cardContainer.bringSubviewToFront(feedbackOverlay)
     }
 
-    private func loadRemoteImage(_ url: URL, expectedRequestId: String?) {
-        Task { [weak self] in
-            let session = AdsosClient.makeDefaultSecureSession(ephemeral: true)
-            guard let (data, _) = try? await session.data(from: url),
-                  let image = UIImage(data: data) else { return }
-            await MainActor.run {
-                guard let self, self.activeDecision?.requestId == expectedRequestId else { return }
+    private func loadRemoteImage(_ url: URL, expectedRequestId: String?, needsPixelGate: Bool) {
+        imageLoadTask?.cancel()
+        imageLoadTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let data = try await self.client.fetchRemoteMediaData(from: url)
+                try Task.checkCancellation()
+                guard let image = UIImage(data: data) else {
+                    throw AdsosClient.AdsosError.invalidMediaData
+                }
+                guard !Task.isCancelled,
+                      let current = self.activeDecision,
+                      current.requestId == expectedRequestId,
+                      !self.renderFailed else { return }
                 let aspect = image.size.width / max(1.0, image.size.height)
                 self.mediaImageView.contentMode = .scaleAspectFit
                 if aspect > 2.2 {
@@ -669,8 +689,41 @@ public final class AdsosNativeAdView: UIView {
                     self.mediaHeightConstraint?.constant = max(48, min(120, (availW / aspect).rounded()))
                 }
                 self.mediaImageView.image = image
+                self.mediaImageView.isHidden = false
+                if !self.rendered && (!needsPixelGate || self.window != nil) {
+                    self.rendered = true
+                    self.renderedAt = Date()
+                    Task { [client = self.client] in
+                        _ = try? await client.trackImpressionWithAnchor(current, rendered: true)
+                    }
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled,
+                      let current = self.activeDecision,
+                      current.requestId == expectedRequestId else { return }
+                self.handleRemoteImageFailure(error, decision: current)
             }
         }
+    }
+
+    private func handleRemoteImageFailure(_ error: Error, decision: AdsosClient.Decision) {
+        guard !renderFailed else { return }
+        renderFailed = true
+        lastMediaLoadError = error
+        mediaImageView.image = nil
+        mediaImageView.isHidden = true
+        adPillView.isHidden = true
+        closeButton.isHidden = true
+        feedbackOverlay.isHidden = true
+        NSLog("[AdsOSNative] image load failed req=%@ err=%@", decision.requestId ?? "", String(describing: error))
+        if !rendered {
+            Task { [client] in
+                _ = try? await client.releaseOnNoRender(decision, reason: "asset_load_error")
+            }
+        }
+        onError?(error)
     }
 
     public func openFeedbackOverlay() {
@@ -753,6 +806,7 @@ public final class AdsosNativeAdView: UIView {
 
     public var isFeedbackOverlayVisible: Bool { !feedbackOverlay.isHidden }
     public var hasTrackedImpression: Bool { rendered }
+    public var hasRenderFailed: Bool { renderFailed }
     public var isHiddenAfterClick: Bool {
         guard isHidden, let until = hiddenAfterClickUntil else { return false }
         return until > Date()
@@ -767,6 +821,8 @@ public final class AdsosNativeAdView: UIView {
     public var closeButtonFrame: CGRect { convert(closeButton.bounds, from: closeButton) }
 
     public func destroy() {
+        imageLoadTask?.cancel()
+        imageLoadTask = nil
         if let decision = activeDecision, !rendered {
             Task { [client] in
                 _ = try? await client.releaseOnNoRender(decision, reason: "view_destroyed")

@@ -8125,19 +8125,26 @@
         var isoType = (elTag === 'IFRAME' && typeof el.getAttribute === 'function')
           ? String(el.getAttribute('data-isolation') || '')
           : '';
-        // Style-L3: require adsos-style-ready within 1500ms, else invoke safe fallback!
+        // Style-L3: settle on explicit adsos-style-ready OR shortly after iframe load completes
+        // (standard L3 contracts use adsos-style-init/click without adsos-style-ready), falling
+        // back only if load stalls past l3ReadyTimeoutMs, errors, or posts ok:false.
         if (elTag === 'IFRAME' && isoType === 'style-l3' && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
           var l3Rid = typeof el.getAttribute === 'function' ? String(el.getAttribute('data-request-id') || '') : '';
           var l3Settled = false;
+          var l3LoadGraceTimer = null;
           var l3Timer = setTimeout(function () {
             if (l3Settled || settled) return;
             l3Settled = true;
+            if (l3LoadGraceTimer) { clearTimeout(l3LoadGraceTimer); l3LoadGraceTimer = null; }
             if (typeof cb.onStyleFallback === 'function') {
               cb.onStyleFallback('l3_ready_timeout');
             }
             finish(false, 'l3_ready_timeout');
           }, typeof opts.l3ReadyTimeoutMs === 'number' && opts.l3ReadyTimeoutMs > 0 ? opts.l3ReadyTimeoutMs : 1500);
-          cleanups.push(function () { clearTimeout(l3Timer); });
+          cleanups.push(function () {
+            clearTimeout(l3Timer);
+            if (l3LoadGraceTimer) { clearTimeout(l3LoadGraceTimer); l3LoadGraceTimer = null; }
+          });
           var onL3Ready = function (ev) {
             if (l3Settled || settled || !ev || !ev.data || typeof ev.data !== 'object') return;
             var msg = ev.data;
@@ -8146,6 +8153,7 @@
             if (l3Rid && msg.requestId && String(msg.requestId) !== l3Rid) return;
             l3Settled = true;
             clearTimeout(l3Timer);
+            if (l3LoadGraceTimer) { clearTimeout(l3LoadGraceTimer); l3LoadGraceTimer = null; }
             if (typeof window.removeEventListener === 'function') {
               window.removeEventListener('message', onL3Ready);
             }
@@ -8163,10 +8171,22 @@
             }
           });
           if (typeof el.addEventListener === 'function') {
+            el.addEventListener('load', function () {
+              if (l3Settled || settled || l3LoadGraceTimer) return;
+              var graceMs = typeof opts.l3LoadGraceMs === 'number' && opts.l3LoadGraceMs >= 0 ? opts.l3LoadGraceMs : 50;
+              l3LoadGraceTimer = setTimeout(function () {
+                l3LoadGraceTimer = null;
+                if (l3Settled || settled) return;
+                l3Settled = true;
+                clearTimeout(l3Timer);
+                markOneLoaded('style-l3');
+              }, graceMs);
+            }, { once: true });
             el.addEventListener('error', function () {
               if (l3Settled || settled) return;
               l3Settled = true;
               clearTimeout(l3Timer);
+              if (l3LoadGraceTimer) { clearTimeout(l3LoadGraceTimer); l3LoadGraceTimer = null; }
               if (typeof cb.onStyleFallback === 'function') cb.onStyleFallback('l3_load_error');
               finish(false, 'l3_load_error');
             }, { once: true });

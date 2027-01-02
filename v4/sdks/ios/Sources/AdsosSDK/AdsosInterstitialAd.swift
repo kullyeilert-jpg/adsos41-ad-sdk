@@ -339,12 +339,11 @@ public final class AdsosInterstitialOverlayView: UIView {
             endCardHeroImageView.isHidden = false
             let expectedReq = decision.requestId
             Task { [weak self] in
-                let session = AdsosClient.makeDefaultSecureSession(ephemeral: true)
-                if let (data, _) = try? await session.data(from: heroUrl), let img = UIImage(data: data) {
-                    await MainActor.run {
-                        guard let self, self.activeDecisionRef?.requestId == expectedReq else { return }
-                        self.endCardHeroImageView.image = img
-                    }
+                guard let data = try? await AdsosClient.fetchRemoteMediaData(from: heroUrl),
+                      let img = UIImage(data: data) else { return }
+                await MainActor.run {
+                    guard let self, self.activeDecisionRef?.requestId == expectedReq else { return }
+                    self.endCardHeroImageView.image = img
                 }
             }
         } else {

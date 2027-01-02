@@ -728,6 +728,8 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
     private var assetLoaded = false
     private var rendered = false
     private var renderFailed = false
+    public var hasRenderFailed: Bool { renderFailed }
+    public private(set) var lastLoadFailureDiagnostic: String?
     private var passbackActive = false
     private var pendingShowClose = false
     private var deferComplianceReveal = false
@@ -942,6 +944,7 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
         assetLoaded = false
         rendered = false
         renderFailed = false
+        lastLoadFailureDiagnostic = nil
         passbackActive = false
         pendingShowClose = false
         deferComplianceReveal = false
@@ -1536,6 +1539,7 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
 
     public func renderDecision(_ decision: AdsosClient.Decision) {
         activeDecision = decision
+        lastLoadFailureDiagnostic = nil
         restoreDefaultBannerFrameIfNeeded()
         activeBundleEntryURL = nil
 
@@ -1650,12 +1654,16 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
             let expectedReq = decision.requestId
             webView.evaluateJavaScript(
                 "(function(){var imgs=Array.from(document.images||[]);var vids=Array.from(document.querySelectorAll('video')||[]);if(imgs.length===0&&vids.length===0)return true;var imgOk=imgs.every(function(i){return i.complete&&i.naturalWidth>0;});var vidOk=vids.every(function(v){return !v.error&&(v.readyState>=2||v.poster);});return imgOk&&vidOk;})()"
-            ) { [weak self] result, _ in
+            ) { [weak self] result, evalError in
                 Task { @MainActor [weak self] in
                     guard let self, !self.passbackActive, !self.assetLoaded, !self.renderFailed,
                           let current = self.activeDecision, current.requestId == expectedReq else { return }
+                    if let evalError {
+                        self.handleAssetLoadFailure(evalError, stage: "didFinish:js_eval_error")
+                        return
+                    }
                     if let ok = result as? Bool, !ok {
-                        self.handleAssetLoadFailure(URLError(.cannotDecodeContentData))
+                        self.handleAssetLoadFailure(URLError(.cannotDecodeContentData), stage: "didFinish:media_decode_failed")
                         return
                     }
                     self.completeWebViewAssetLoaded(current)
@@ -1683,20 +1691,25 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        handleAssetLoadFailure(error)
+        handleAssetLoadFailure(error, stage: "didFail")
     }
 
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        handleAssetLoadFailure(error)
+        handleAssetLoadFailure(error, stage: "didFailProvisionalNavigation")
     }
 
-    private func handleAssetLoadFailure(_ error: Error) {
+    private func handleAssetLoadFailure(_ error: Error, stage: String = "asset") {
         complianceBar.isHidden = true
         closeButton.isHidden = true
         feedbackOverlay.isHidden = true
         guard !passbackActive, !renderFailed, !rendered, let decision = activeDecision else { return }
         renderFailed = true
         cleanupBox.invalidateTimer()
+        let nsErr = error as NSError
+        let assetRef = decision.imageUrl ?? decision.bundleUrl ?? ""
+        let diag = "stage=\(stage) req=\(decision.requestId ?? "") zone=\(activeInput?.zoneId ?? "") domain=\(nsErr.domain) code=\(nsErr.code) url=\(assetRef) desc=\(nsErr.localizedDescription)"
+        lastLoadFailureDiagnostic = diag
+        NSLog("[AdsOSBanner] load failure %@", diag)
         Task { [client] in
             _ = try? await client.releaseOnNoRender(decision, reason: "asset_load_error")
         }

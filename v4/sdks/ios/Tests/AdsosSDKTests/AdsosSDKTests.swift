@@ -3,6 +3,7 @@ import XCTest
 @testable import AdsosSDK
 #if canImport(UIKit) && canImport(WebKit)
 import UIKit
+import WebKit
 #endif
 
 private final class MockURLProtocol: URLProtocol {
@@ -15,6 +16,7 @@ private final class MockURLProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var _requests: [RecordedRequest] = []
     private static var _handler: ((URLRequest, Data) -> (Int, Data))?
+    private static var _resultHandler: ((URLRequest, Data) -> Result<(Int, Data), Error>)?
 
     static var requests: [RecordedRequest] {
         lock.lock()
@@ -26,6 +28,15 @@ private final class MockURLProtocol: URLProtocol {
         lock.lock()
         _requests = []
         _handler = handler
+        _resultHandler = nil
+        lock.unlock()
+    }
+
+    static func configureResult(_ handler: @escaping (URLRequest, Data) -> Result<(Int, Data), Error>) {
+        lock.lock()
+        _requests = []
+        _handler = nil
+        _resultHandler = handler
         lock.unlock()
     }
 
@@ -40,7 +51,29 @@ private final class MockURLProtocol: URLProtocol {
         Self.lock.lock()
         Self._requests.append(RecordedRequest(method: method, path: path, bodyData: body))
         let handler = Self._handler
+        let resultHandler = Self._resultHandler
         Self.lock.unlock()
+
+        if let resultHandler {
+            switch resultHandler(request, body) {
+            case .failure(let err):
+                client?.urlProtocol(self, didFailWithError: err)
+                return
+            case .success(let pair):
+                let response = HTTPURLResponse(
+                    url: request.url ?? URL(string: "https://ads.example.com")!,
+                    statusCode: pair.0,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Type": "application/octet-stream"]
+                )!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                if !pair.1.isEmpty {
+                    client?.urlProtocol(self, didLoad: pair.1)
+                }
+                client?.urlProtocolDidFinishLoading(self)
+                return
+            }
+        }
 
         let (status, respData) = handler?(request, body) ?? (404, Data())
         let response = HTTPURLResponse(
@@ -1047,6 +1080,168 @@ final class AdsosSDKTests: XCTestCase {
 
         XCTAssertEqual(verified, Set(["app_open", "interstitial", "rewarded_video", "320x50", "300x250", "native", "vast", "vmap"]))
         print("T06_IOS_SIMULATOR_PASS evidence_mode=simulated os=\(UIDevice.current.systemName)-\(UIDevice.current.systemVersion) model=\(UIDevice.current.model) styles=\(verified.count)/8")
+    }
+    #endif
+
+    func testRemoteMediaFetchFailsImmediatelyOn4xxAndRetriesOnlyTransientErrors() async throws {
+        let client = makeClient()
+        let imgURL = URL(string: "https://cdn.example.com/creative.png")!
+
+        // 1. HTTP 403 / 404 / 410 must fail immediately with 0 retries.
+        for code in [403, 404, 410] {
+            MockURLProtocol.configureResult { _, _ in .success((code, Data("not found".utf8))) }
+            do {
+                _ = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+                XCTFail("Expected mediaFetchFailed for HTTP \(code)")
+            } catch let err as AdsosClient.AdsosError {
+                XCTAssertEqual(err, .mediaFetchFailed(statusCode: code))
+            }
+            XCTAssertEqual(MockURLProtocol.requests.count, 1, "HTTP \(code) must NOT retry")
+        }
+
+        // 2. Empty data must fail immediately with invalidMediaData (0 retries).
+        MockURLProtocol.configureResult { _, _ in .success((200, Data())) }
+        do {
+            _ = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+            XCTFail("Expected invalidMediaData for empty response")
+        } catch let err as AdsosClient.AdsosError {
+            XCTAssertEqual(err, .invalidMediaData)
+        }
+        XCTAssertEqual(MockURLProtocol.requests.count, 1)
+
+        // 3. Non-transient URLError (.badURL) must fail immediately with 0 retries.
+        MockURLProtocol.configureResult { _, _ in .failure(URLError(.badURL)) }
+        do {
+            _ = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+            XCTFail("Expected URLError.badURL")
+        } catch let err as URLError {
+            XCTAssertEqual(err.code, .badURL)
+        }
+        XCTAssertEqual(MockURLProtocol.requests.count, 1)
+
+        // 4. Transient URLError codes retry up to 2 times and recover on attempt #3.
+        let samplePayload = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        for transientCode in [
+            URLError.Code.timedOut,
+            .cannotFindHost,
+            .cannotConnectToHost,
+            .networkConnectionLost,
+            .dnsLookupFailed,
+            .notConnectedToInternet,
+        ] {
+            var attempt = 0
+            MockURLProtocol.configureResult { _, _ in
+                attempt += 1
+                if attempt <= 2 {
+                    return .failure(URLError(transientCode))
+                }
+                return .success((200, samplePayload))
+            }
+            let got = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+            XCTAssertEqual(got, samplePayload)
+            XCTAssertEqual(MockURLProtocol.requests.count, 3)
+        }
+
+        // 5. Persistent transient failure stops strictly after 2 retries (3 total attempts).
+        MockURLProtocol.configureResult { _, _ in .failure(URLError(.timedOut)) }
+        do {
+            _ = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+            XCTFail("Expected URLError.timedOut after bounded retries")
+        } catch let err as URLError {
+            XCTAssertEqual(err.code, .timedOut)
+        }
+        XCTAssertEqual(MockURLProtocol.requests.count, 3)
+    }
+
+    #if canImport(UIKit) && canImport(WebKit)
+    @MainActor
+    func testNativeAdViewFailsClosedOn404OrCorruptImageAndBannerLogsDiagnostics() async throws {
+        let client = makeClient()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.isHidden = false
+
+        let trackers = AdsosClient.Decision.Trackers(
+            impression: "https://ads.example.com/v1/imp?rid=r_img_fc&exp=1999999999&sig=s1",
+            viewability: "https://ads.example.com/v1/view?rid=r_img_fc&exp=1999999999&sig=s2",
+            click: "https://ads.example.com/v1/click?rid=r_img_fc&exp=1999999999&sig=s3",
+            release: "https://ads.example.com/v1/reservations/release?rid=r_img_fc&exp=1999999999&sig=s4"
+        )
+        let dec = AdsosClient.Decision(
+            requestId: "r_img_fc",
+            campaignId: "cmp_nat",
+            creativeId: "cre_nat",
+            format: "native",
+            kind: "native",
+            imageUrl: "https://cdn.example.com/missing.png",
+            trackers: trackers,
+            landingUrl: "https://advertiser.example/native",
+            title: "Broken Image Native",
+            cta: "Open"
+        )
+
+        // 1. Corrupt image bytes must fail immediately with 0 retries, releaseOnNoRender, and onError.
+        MockURLProtocol.configureResult { req, _ in
+            if req.url?.path == "/missing.png" {
+                return .success((200, Data("not-a-valid-png".utf8)))
+            }
+            return .success((200, Data("{\"ok\":true}".utf8)))
+        }
+        let nativeView = AdsosNativeAdView(client: client, frame: CGRect(x: 0, y: 0, width: 342, height: 270))
+        window.addSubview(nativeView)
+        var capturedErr: Error?
+        nativeView.onError = { err in capturedErr = err }
+        nativeView.bind(dec)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertFalse(nativeView.hasTrackedImpression)
+        XCTAssertTrue(nativeView.hasRenderFailed)
+        XCTAssertEqual(capturedErr as? AdsosClient.AdsosError, .invalidMediaData)
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == "/missing.png" }.count, 1)
+        XCTAssertTrue(MockURLProtocol.requests.contains { $0.path == "/v1/reservations/release" })
+        nativeView.destroy()
+
+        // 2. Valid 1x1 PNG recovers impression tracking cleanly.
+        let png1x1 = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
+        MockURLProtocol.configureResult { req, _ in
+            if req.url?.path == "/valid.png" {
+                return .success((200, png1x1))
+            }
+            return .success((200, Data("{\"ok\":true}".utf8)))
+        }
+        let validDec = AdsosClient.Decision(
+            requestId: "r_img_ok",
+            campaignId: "cmp_nat",
+            creativeId: "cre_nat",
+            format: "native",
+            kind: "native",
+            imageUrl: "https://cdn.example.com/valid.png",
+            trackers: trackers,
+            landingUrl: "https://advertiser.example/native",
+            title: "Valid Image Native",
+            cta: "Open"
+        )
+        let okView = AdsosNativeAdView(client: client, frame: CGRect(x: 0, y: 0, width: 342, height: 270))
+        window.addSubview(okView)
+        okView.bind(validDec)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertTrue(okView.hasTrackedImpression)
+        XCTAssertFalse(okView.hasRenderFailed)
+        okView.destroy()
+
+        // 3. AdsosBannerView navigation failure populates diagnostics, sets hasRenderFailed, and releases reservation.
+        MockURLProtocol.configure { _, _ in (200, Data("{\"ok\":true}".utf8)) }
+        let banner = AdsosBannerView(client: client, frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+        window.addSubview(banner)
+        var bannerErr: Error?
+        banner.onError = { err in bannerErr = err }
+        banner.renderDecision(validDec)
+        let dummyWebView = WKWebView(frame: .zero)
+        banner.webView(dummyWebView, didFailProvisionalNavigation: nil, withError: URLError(.cannotFindHost))
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(banner.hasRenderFailed)
+        XCTAssertNotNil(bannerErr)
+        XCTAssertTrue(banner.lastLoadFailureDiagnostic?.contains("didFailProvisionalNavigation") == true)
+        XCTAssertTrue(MockURLProtocol.requests.contains { $0.path == "/v1/reservations/release" })
+        banner.destroy()
     }
     #endif
 }
