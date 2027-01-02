@@ -1163,8 +1163,7 @@ final class AdsosSDKTests: XCTestCase {
         let trackers = AdsosClient.Decision.Trackers(
             impression: "https://ads.example.com/v1/imp?rid=r_img_fc&exp=1999999999&sig=s1",
             viewability: "https://ads.example.com/v1/view?rid=r_img_fc&exp=1999999999&sig=s2",
-            click: "https://ads.example.com/v1/click?rid=r_img_fc&exp=1999999999&sig=s3",
-            release: "https://ads.example.com/v1/reservations/release?rid=r_img_fc&exp=1999999999&sig=s4"
+            click: "https://ads.example.com/v1/click?rid=r_img_fc&exp=1999999999&sig=s3"
         )
         let dec = AdsosClient.Decision(
             requestId: "r_img_fc",
@@ -1179,7 +1178,27 @@ final class AdsosSDKTests: XCTestCase {
             cta: "Open"
         )
 
-        // 1. Corrupt image bytes must fail immediately with 0 retries, releaseOnNoRender, and onError.
+        // 1. HTTP 404 image must fail immediately with 0 retries, releaseOnNoRender, and onError.
+        MockURLProtocol.configureResult { req, _ in
+            if req.url?.path == "/missing.png" {
+                return .success((404, Data("not found".utf8)))
+            }
+            return .success((200, Data("{\"ok\":true}".utf8)))
+        }
+        let view404 = AdsosNativeAdView(client: client, frame: CGRect(x: 0, y: 0, width: 342, height: 270))
+        window.addSubview(view404)
+        var err404: Error?
+        view404.onError = { err in err404 = err }
+        view404.bind(dec)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertFalse(view404.hasTrackedImpression)
+        XCTAssertTrue(view404.hasRenderFailed)
+        XCTAssertEqual(err404 as? AdsosClient.AdsosError, .mediaFetchFailed(statusCode: 404))
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == "/missing.png" }.count, 1)
+        XCTAssertTrue(MockURLProtocol.requests.contains { $0.path == "/v1/reservations/release" })
+        view404.destroy()
+
+        // 2. Corrupt image bytes must fail immediately with 0 retries, releaseOnNoRender, and onError.
         MockURLProtocol.configureResult { req, _ in
             if req.url?.path == "/missing.png" {
                 return .success((200, Data("not-a-valid-png".utf8)))

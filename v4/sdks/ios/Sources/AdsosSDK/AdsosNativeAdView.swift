@@ -717,7 +717,7 @@ public final class AdsosNativeAdView: UIView {
         adPillView.isHidden = true
         closeButton.isHidden = true
         feedbackOverlay.isHidden = true
-        NSLog("[AdsOSNative] image load failed req=%@ err=%@", decision.requestId ?? "", String(describing: error))
+        NSLog("[AdsOSNative] image load failed req=%@ err=%@", (decision.requestId ?? "") as NSString, String(describing: error) as NSString)
         if !rendered {
             Task { [client] in
                 _ = try? await client.releaseOnNoRender(decision, reason: "asset_load_error")

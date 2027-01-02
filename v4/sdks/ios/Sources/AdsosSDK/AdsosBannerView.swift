@@ -728,7 +728,6 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
     private var assetLoaded = false
     private var rendered = false
     private var renderFailed = false
-    public var hasRenderFailed: Bool { renderFailed }
     public private(set) var lastLoadFailureDiagnostic: String?
     private var passbackActive = false
     private var pendingShowClose = false
@@ -1709,7 +1708,7 @@ public final class AdsosBannerView: UIView, WKNavigationDelegate {
         let assetRef = decision.imageUrl ?? decision.bundleUrl ?? ""
         let diag = "stage=\(stage) req=\(decision.requestId ?? "") zone=\(activeInput?.zoneId ?? "") domain=\(nsErr.domain) code=\(nsErr.code) url=\(assetRef) desc=\(nsErr.localizedDescription)"
         lastLoadFailureDiagnostic = diag
-        NSLog("[AdsOSBanner] load failure %@", diag)
+        NSLog("[AdsOSBanner] load failure %@", diag as NSString)
         Task { [client] in
             _ = try? await client.releaseOnNoRender(decision, reason: "asset_load_error")
         }
