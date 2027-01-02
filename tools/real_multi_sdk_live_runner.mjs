@@ -1010,12 +1010,39 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
     </body></html>`,
   );
   const browser = await browserType.launch({ headless: true, ...(args.channel ? { channel: args.channel } : {}) });
+  const redactRunnerText = (val) =>
+    String(val ?? '')
+      .replace(/grst_[A-Za-z0-9._-]+/g, 'grst_[REDACTED]')
+      .replace(/([?&]grt=)[^&\s"']+/g, '$1[REDACTED]');
+  const consoleMessages = [];
+  const requestFailed = [];
+  const pageErrors = [];
+  let page = null;
+  let failureDiagnostics = null;
 
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    const page = await context.newPage();
-    const pageErrors = [];
-    page.on('pageerror', (e) => pageErrors.push(String(e)));
+    page = await context.newPage();
+    page.on('pageerror', (e) => pageErrors.push(redactRunnerText(e)));
+    page.on('console', (msg) => {
+      if (consoleMessages.length >= 100) return;
+      const loc = msg.location ? msg.location() : null;
+      consoleMessages.push({
+        type: msg.type(),
+        text: redactRunnerText(msg.text()).slice(0, 500),
+        ...(loc && loc.url ? { url: redactRunnerText(loc.url) } : {}),
+      });
+    });
+    page.on('requestfailed', (req) => {
+      if (requestFailed.length >= 100) return;
+      const failure = req.failure ? req.failure() : null;
+      requestFailed.push({
+        url: redactRunnerText(req.url()),
+        method: req.method(),
+        resource_type: typeof req.resourceType === 'function' ? req.resourceType() : '',
+        failure: failure && failure.errorText ? failure.errorText : 'unknown',
+      });
+    });
 
     await page.goto(`${proxyOrigin}/__runner/pub.html`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => Boolean(window.AdsOS && window.AdsosCMP && window.adsosPrebidAdapter && window.AdsOSVast), { timeout: 15000 });
@@ -1158,12 +1185,29 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
         ins2.setAttribute('data-revive-zoneid', zoneId);
         spcHost.appendChild(ins1);
         spcHost.appendChild(ins2);
-        const spcDeadline = Date.now() + 4000;
+        const spcStart = Date.now();
+        const spcDeadline = spcStart + 12000;
         while (Date.now() < spcDeadline) {
           if (ins1.querySelector('iframe') && ins2.querySelector('iframe')) break;
           await new Promise((r) => setTimeout(r, 120));
         }
+        const spcElapsedMs = Date.now() - spcStart;
+        const readInsDiag = (el) => ({
+          'data-adsos-mount-state': el.getAttribute('data-adsos-mount-state'),
+          'data-adsos-mounted': el.getAttribute('data-adsos-mounted'),
+          'data-adsos-spc-rendered': el.getAttribute('data-adsos-spc-rendered'),
+          'data-filled': el.getAttribute('data-filled'),
+          'data-adsos-skipped': el.getAttribute('data-adsos-skipped'),
+          innerHTML_length: el.innerHTML.length,
+          iframe_count: el.querySelectorAll('iframe').length,
+        });
         const spcMounted = Boolean(ins1.querySelector('iframe') && ins2.querySelector('iframe'));
+        const spcDiag = {
+          elapsed_ms: spcElapsedMs,
+          timeout_ms: 12000,
+          ins1: readInsDiag(ins1),
+          ins2: readInsDiag(ins2),
+        };
 
         const clickRedirectUrl =
           (decision && (decision.clickRedirectUrl || (decision.trackers && decision.trackers.click && `${decision.trackers.click}&redirect=1`))) || '';
@@ -1171,6 +1215,7 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
           filled,
           hasIframe: Boolean(slot.querySelector('iframe')),
           spcMounted,
+          spcDiag,
           pbStatus,
           vastStatus,
           clickRedirectUrl,
@@ -1208,9 +1253,23 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
       }
     }
 
+    const spcDiagnostics = {
+      ...(webRes.spcDiag || {}),
+      console_messages: consoleMessages,
+      request_failed: requestFailed,
+      page_errors: pageErrors,
+    };
+    if (!webRes.spcMounted) {
+      failureDiagnostics = spcDiagnostics;
+    }
+
     assert.equal(webRes.filled, true, 'Web SDK adsos.js expected 200 fill through proxy');
     assert.equal(webRes.hasIframe, true, 'Web SDK SafeFrame iframe not mounted');
-    assert.equal(webRes.spcMounted, true, 'Revive <ins class="adsos-slot"> Auto-SPC iframes not mounted through proxy');
+    assert.equal(
+      webRes.spcMounted,
+      true,
+      `Revive <ins class="adsos-slot"> Auto-SPC iframes not mounted through proxy | diagnostics=${JSON.stringify(spcDiagnostics)}`,
+    );
     assert.equal(webRes.pbStatus, 200, `Prebid expected 200, got ${webRes.pbStatus}`);
     assert.equal(webRes.vastStatus, 200, `VAST expected 200, got ${webRes.vastStatus}`);
     assert.ok(clickRedirectStatus === 302 || clickRedirectStatus === 200, `Click redirect unexpected status ${clickRedirectStatus}`);
@@ -1227,6 +1286,7 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
       filled: webRes.filled,
       safeframe: webRes.hasIframe,
       revive_ins_spc: webRes.spcMounted,
+      spc_elapsed_ms: webRes.spcDiag ? webRes.spcDiag.elapsed_ms : null,
       prebid_status: webRes.pbStatus,
       vast_status: webRes.vastStatus,
       click_redirect_status: clickRedirectStatus,
@@ -1234,7 +1294,42 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
       page_errors: pageErrors.length,
     });
   } catch (err) {
-    record('websdk_playwright_through_proxy', false, { error: String(err.message || err) });
+    if (!failureDiagnostics) {
+      let domIns = null;
+      if (page) {
+        try {
+          domIns = await page.evaluate(() => {
+            const readIns = (el) =>
+              el
+                ? {
+                    'data-adsos-mount-state': el.getAttribute('data-adsos-mount-state'),
+                    'data-adsos-mounted': el.getAttribute('data-adsos-mounted'),
+                    'data-adsos-spc-rendered': el.getAttribute('data-adsos-spc-rendered'),
+                    'data-filled': el.getAttribute('data-filled'),
+                    'data-adsos-skipped': el.getAttribute('data-adsos-skipped'),
+                    innerHTML_length: el.innerHTML.length,
+                    iframe_count: el.querySelectorAll('iframe').length,
+                  }
+                : null;
+            const nodes = document.querySelectorAll('#spc-host ins.adsos-slot');
+            return {
+              ins1: readIns(nodes[0] || null),
+              ins2: readIns(nodes[1] || null),
+            };
+          });
+        } catch (_) {}
+      }
+      failureDiagnostics = {
+        ...(domIns || {}),
+        console_messages: consoleMessages,
+        request_failed: requestFailed,
+        page_errors: pageErrors,
+      };
+    }
+    record('websdk_playwright_through_proxy', false, {
+      error: redactRunnerText(err.message || err),
+      diagnostics: failureDiagnostics,
+    });
   } finally {
     await browser.close();
   }

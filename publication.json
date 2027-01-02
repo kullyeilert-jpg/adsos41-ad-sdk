@@ -54,7 +54,7 @@
     {
       "path": "tools/real_multi_sdk_live_runner.mjs",
       "type": "distribution",
-      "sha256": "d40c65971d3c029a288b982f5ac2c15ac7aff255f34e81accec6887f41f89b5b"
+      "sha256": "86e38f1f632c860e90c4f0378309255be067bdf495041cf8c23407fd8c7a4d83"
     },
     {
       "path": "tools/safari_real_webdriver_e2e.mjs",
