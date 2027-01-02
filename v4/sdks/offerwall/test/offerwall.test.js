@@ -494,3 +494,51 @@ test('Offerwall R3-05: rewardProxyUrl/onRewardCallback host S2S proxy, DOM begin
     srv.close();
   }
 });
+
+test('Offerwall AdsosOfferwallClient.reportAd and submitCmpReceipt accept userId fallback when userKey is omitted', async () => {
+  const seen = [];
+  const srv = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      seen.push({ url: req.url, body: raw ? JSON.parse(raw) : {} });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const port = srv.address().port;
+    const client = new AdsosOfferwallClient(`http://127.0.0.1:${port}`, 'br_ow_uid', { allowInsecureHttp: true });
+
+    await client.reportAd({
+      requestId: 'ow_req_1',
+      campaignId: 'cmp_ow_uid',
+      action: 'mute',
+      reasonCode: 'irrelevant',
+      userId: 'ow_user_from_userid'
+    });
+    await client.submitCmpReceipt({
+      receiptId: 'rcpt_1',
+      siteId: 's_ow',
+      zoneId: 'z_ow',
+      userId: 'ow_user_from_userid'
+    });
+    await client.reportAd({
+      requestId: 'ow_req_2',
+      campaignId: 'cmp_ow_uid',
+      userKey: 'explicit_user_key',
+      userId: 'ignored_user_id'
+    });
+
+    assert.equal(seen[0].url, '/v1/public/ad-feedback');
+    assert.equal(seen[0].body.user_key, 'ow_user_from_userid');
+    assert.equal(seen[1].url, '/v1/public/cmp/receipt');
+    assert.equal(seen[1].body.user_key, 'ow_user_from_userid');
+    assert.equal(seen[2].url, '/v1/public/ad-feedback');
+    assert.equal(seen[2].body.user_key, 'explicit_user_key');
+  } finally {
+    srv.close();
+  }
+});

@@ -1444,7 +1444,7 @@ class AdsosOfferwallClient {
       reason_code: o.reasonCode || 'misleading',
       action: o.action || 'report',
       comment: o.comment || '',
-      user_key: o.userKey || ''
+      user_key: o.userKey || o.userId || ''
     };
     if (brand) payload.brand_id = brand;
     return this._post('/v1/public/ad-feedback', payload, brand);
@@ -1457,7 +1457,7 @@ class AdsosOfferwallClient {
       receipt_id: o.receiptId || '',
       site_id: o.siteId || '',
       zone_id: o.zoneId || '',
-      user_key: o.userKey || '',
+      user_key: o.userKey || o.userId || '',
       cmp_vendor: o.cmpVendor || 'offerwall',
       consent_mode: o.consentMode || 'unknown',
       region: o.region || 'NONE',
