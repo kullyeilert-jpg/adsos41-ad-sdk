@@ -4323,10 +4323,37 @@
     return { consent: normalized, rawConsent: merged, receiptId: receiptId };
   }
 
+  function resolveTransportKeepalive(url, options, reqOptions) {
+    if (reqOptions && typeof reqOptions.keepalive === 'boolean') {
+      return reqOptions.keepalive;
+    }
+    if (options && typeof options.keepalive === 'boolean') {
+      return options.keepalive;
+    }
+    var pathname = '';
+    try {
+      pathname = new URL(String(url || ''), 'https://adsos.invalid').pathname || '';
+    } catch (_) {
+      pathname = String(url || '').split(/[?#]/)[0];
+    }
+    // Never enable fetch keepalive on ad-decision / SDK config fetches (WebKit enforces strict
+    // 64KiB / concurrent keepalive limits and may cancel or reject decision fetches).
+    if (/\/v1\/vast\/event(?:$|\/)/i.test(pathname)) {
+      return true;
+    }
+    if (/\/v1\/(spc|ad\/request|sdk\/config|vast)(?:$|\/)/i.test(pathname)) {
+      return false;
+    }
+    // Keepalive applies strictly to fire-and-forget telemetry, tracking, and release beacons.
+    if (/\/v1\/(events(?:\/batch)?|reservations\/release|imp|view|click|track|verification\/events|push\/event|public\/(?:ad-feedback|cmp\/receipt))(?:$|\/)/i.test(pathname)) {
+      return true;
+    }
+    return false;
+  }
+
   function createBrowserTransport(endpoint, options) {
     if (!endpoint) throw new Error('endpoint is required');
     var fetchImpl = (options && options.fetchImpl) || (typeof fetch === 'function' ? fetch : null);
-    var keepalive = Boolean(!options || options.keepalive !== false);
     var defaultTimeoutMs = options && typeof options.timeoutMs === 'number' && options.timeoutMs > 0
       ? options.timeoutMs
       : DEFAULT_TIMEOUT_MS;
@@ -4342,7 +4369,7 @@
       var init = {
         method: httpMethod,
         headers: headers,
-        keepalive: keepalive,
+        keepalive: resolveTransportKeepalive(url, options, reqOptions),
       };
       if (payload !== undefined && httpMethod !== 'GET') {
         init.headers['content-type'] = 'application/json';
@@ -8458,7 +8485,7 @@
     }
 
     async function fetchConfig() {
-      var res = await send(SDK_PATHS.sdkConfig, undefined, 'GET');
+      var res = await send(SDK_PATHS.sdkConfig, undefined, 'GET', { keepalive: false });
       if (res && res.ok && res.data && typeof res.data === 'object') {
         resolvedSdkConfig = res.data;
         session.sdkConfig = res.data;
@@ -8569,7 +8596,7 @@
         format: c.format || config.format || '',
         consent_state: consentSummary,
       });
-      var res = await send(SDK_PATHS.adRequest, payload, 'POST', { headers: reqHeaders });
+      var res = await send(SDK_PATHS.adRequest, payload, 'POST', { headers: reqHeaders, keepalive: false });
       if (res && res.ok && res.data && res.data.debug && isValidServerDebugGrant(res.data.debug, Date.now())) {
         resolvedSdkConfig = Object.assign({}, resolvedSdkConfig || {}, { debug: res.data.debug });
       }
@@ -8650,7 +8677,7 @@
         dom_sample_seq: typeof opts.dom_sample_seq === 'number' ? opts.dom_sample_seq : domSampleSeq,
         dom_sample: diag.dom_sample,
       };
-      var res = await send(SDK_PATHS.events, body, 'POST');
+      var res = await send(SDK_PATHS.events, body, 'POST', { keepalive: true });
       return Object.assign({ sampled: true, dom_sample_rate_bps: effectiveRate, diagnostics: diag }, res);
     }
 
@@ -8753,7 +8780,7 @@
       } else if (!liveSeal && lastProbe && lastProbe.sealed_evidence) {
         reqHeaders['X-Adsos-Sealed-Evidence'] = lastProbe.sealed_evidence;
       }
-      var batchRes = await send(batchOverride || SDK_PATHS.eventsBatch, { events: events }, 'POST', { headers: reqHeaders });
+      var batchRes = await send(batchOverride || SDK_PATHS.eventsBatch, { events: events }, 'POST', { headers: reqHeaders, keepalive: true });
       if (batchRes && typeof batchRes === 'object') {
         batchRes.__sentEvents = events;
         batchRes.__sentHeaders = reqHeaders;
@@ -8825,7 +8852,8 @@
           sig: session.impProof.sig,
           reason: reason || 'no_render',
         },
-        'POST'
+        'POST',
+        { keepalive: true }
       );
     }
 
@@ -8889,7 +8917,7 @@
       };
       var reqHeaders = {};
       if (brandId) reqHeaders['X-AdsOS-Brand-ID'] = brandId;
-      return send(SDK_PATHS.spc, payload, 'POST', { headers: reqHeaders });
+      return send(SDK_PATHS.spc, payload, 'POST', { headers: reqHeaders, keepalive: false });
     }
 
     async function subscribePush(opts) {
