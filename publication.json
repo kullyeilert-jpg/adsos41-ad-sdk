@@ -49,7 +49,7 @@
     {
       "path": "tools/live_ad_effects_and_t18_runner.mjs",
       "type": "distribution",
-      "sha256": "b62fa2fb4470787fc7cce2ce40a27fa77ac3f47246e523f6f9ed95799a04ff15"
+      "sha256": "2a5f19a8cf07822cff0c786a697f436954447a6ad1439c79ccfc952977548f81"
     },
     {
       "path": "tools/real_multi_sdk_live_runner.mjs",
@@ -79,7 +79,7 @@
     {
       "path": "tools/websdk_browser_e2e.mjs",
       "type": "distribution",
-      "sha256": "200b92ed37c829d275f2dee6d2c0cdcc9bb2920702e8c6515fc808803830e056"
+      "sha256": "f6671c3332dd0f0efccfca3fd70c51bb693d5c1b019c23c769273d4c40d70dc8"
     },
     {
       "path": "v4/plugins/discourse/discourse-adsos4.zip",

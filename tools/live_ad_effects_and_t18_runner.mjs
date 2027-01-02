@@ -23,6 +23,7 @@
  *   - Supports fast offline `--self-test` with zero browser launch.
  */
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -2186,6 +2187,61 @@ async function finalizeVideo(page, context, videosDir, targetName) {
   return path.basename(dest);
 }
 
+function makeRunUserKey(prefix = 'fx') {
+  return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+function adsosUserKeyInitScript(uk) {
+  if (!uk) return;
+  const wrapAdsOS = (api) => {
+    if (!api || typeof api !== 'object' || api.__adsosRunnerUserKeyWrapped) return api;
+    try { api.__adsosRunnerUserKeyWrapped = true; } catch (_) {}
+    for (const fnName of ['init', 'spc', 'scanSlots', 'observeInsSlots']) {
+      if (typeof api[fnName] === 'function') {
+        const origFn = api[fnName].bind(api);
+        api[fnName] = function (opts) {
+          const next = (opts && typeof opts === 'object') ? Object.assign({}, opts) : {};
+          if (!next.userKey && !next.user_key) next.userKey = uk;
+          return origFn(next);
+        };
+      }
+    }
+    return api;
+  };
+  const wrapSdk = (sdk) => {
+    if (!sdk || typeof sdk !== 'object' || sdk.__adsosRunnerUserKeyWrapped) return sdk;
+    try { sdk.__adsosRunnerUserKeyWrapped = true; } catch (_) {}
+    if (sdk.AdsOS) wrapAdsOS(sdk.AdsOS);
+    if (typeof sdk.createPublisherSdk === 'function') {
+      const origCreate = sdk.createPublisherSdk.bind(sdk);
+      sdk.createPublisherSdk = function (opts) {
+        const next = (opts && typeof opts === 'object') ? Object.assign({}, opts) : {};
+        if (!next.userKey && !next.user_key) next.userKey = uk;
+        return origCreate(next);
+      };
+    }
+    return sdk;
+  };
+  let curAdsOS = window.AdsOS ? wrapAdsOS(window.AdsOS) : undefined;
+  try {
+    Object.defineProperty(window, 'AdsOS', {
+      configurable: true,
+      enumerable: true,
+      get() { return curAdsOS; },
+      set(v) { curAdsOS = wrapAdsOS(v); },
+    });
+  } catch (_) {}
+  let curSdk = window.AdsOSSdk ? wrapSdk(window.AdsOSSdk) : undefined;
+  try {
+    Object.defineProperty(window, 'AdsOSSdk', {
+      configurable: true,
+      enumerable: true,
+      get() { return curSdk; },
+      set(v) { curSdk = wrapSdk(v); },
+    });
+  } catch (_) {}
+}
+
 function attachConsoleCollectors(page) {
   const errors = [];
   page.on('pageerror', (e) => {
@@ -2212,6 +2268,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
   const browser = await browserType.launch(launchOpts);
   const proxyEndpoint = `${localOrigin}/live-proxy`;
   const tag = args.channel ? `${args.browser}-${args.channel}` : args.browser;
+  const fxUserKey = makeRunUserKey('fx');
 
   const mpStyles = [
     { key: '320x50', zoneKey: 'mp_320x50', expectMode: 'banner', props: { width: 320, height: 50, presentation: 'banner' } },
@@ -2248,7 +2305,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
           );
 
           const mountState = await page.evaluate(
-            async ({ platform, endpoint, brandId, siteId, zoneId: zid, extraProps }) => {
+            async ({ platform, endpoint, brandId, siteId, zoneId: zid, userKey, extraProps }) => {
               const mountEl = document.getElementById('mp-ad-mount');
               const props = Object.assign(
                 {
@@ -2256,6 +2313,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
                   brandId,
                   siteId,
                   zoneId: zid,
+                  userKey,
                   locale: 'zh-CN',
                   consent: { region: 'NONE', denied: false, withdrawn: false },
                 },
@@ -2286,6 +2344,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
               brandId: args.brandId,
               siteId: resolveZoneSiteId(args, st.zoneKey, args.miniappSiteId),
               zoneId,
+              userKey: fxUserKey,
               extraProps: st.props,
             },
           );
@@ -2538,7 +2597,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
       try {
         await page.goto(`${localOrigin}/host/miniapp?platform=alipay&label=pipl_denied`, { waitUntil: 'domcontentloaded' });
         const piplRes = await page.evaluate(
-          async ({ endpoint, brandId, siteId, zoneId: zid }) => {
+          async ({ endpoint, brandId, siteId, zoneId: zid, userKey }) => {
             const mountEl = document.getElementById('mp-ad-mount');
             const handle = await window.AdsOSMiniAppRuntime.mount({
               platform: 'alipay',
@@ -2548,6 +2607,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
                 brandId,
                 siteId,
                 zoneId: zid,
+                userKey,
                 width: 320,
                 height: 50,
                 locale: 'zh-CN',
@@ -2573,7 +2633,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
               privacyMode,
             };
           },
-          { endpoint: proxyEndpoint, brandId: args.brandId, siteId: args.miniappSiteId, zoneId },
+          { endpoint: proxyEndpoint, brandId: args.brandId, siteId: args.miniappSiteId, zoneId, userKey: fxUserKey },
         );
         const pErrs = consoleErrors.slice(errStart);
         const piplOk =
@@ -2623,7 +2683,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
         });
 
         const initInfo = await page.evaluate(
-          async ({ endpoint, brandId, siteId, zoneId: zid, probeScriptUrl, checkPromo }) => {
+          async ({ endpoint, brandId, siteId, zoneId: zid, userKey, probeScriptUrl, checkPromo }) => {
             try { sessionStorage.clear(); localStorage.clear(); } catch (_) {}
             window.__COPIED_CODES__ = [];
             window.addEventListener('message', (ev) => {
@@ -2654,6 +2714,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
               brandId,
               siteId,
               zoneId: zid,
+              userKey,
               slot,
               ...(probeScriptUrl ? { probeScriptUrl, probeTimeoutMs: 12000 } : {}),
               ...(checkPromo ? { promoCode: 'KOLRUN20' } : {}),
@@ -2671,6 +2732,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
             brandId: args.brandId,
             siteId: resolveZoneSiteId(args, ks.zoneKey, args.kolSiteId),
             zoneId,
+            userKey: fxUserKey,
             probeScriptUrl: args.liveProbeUrl,
             checkPromo: ks.checkPromo,
           },
@@ -2927,7 +2989,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
 // SUITE 2: CUSTOM STYLES + MULTI-SOURCE ADS + MOBILE RESPONSIVE + LIVE SITES
 // ============================================================================
 
-async function runWebSlotCase(page, consoleErrors, { localOrigin, proxyEndpoint, args, spec }) {
+async function runWebSlotCase(page, consoleErrors, { localOrigin, proxyEndpoint, args, spec, userKey }) {
   // Tear down any outgoing document's in-flight probe fetches/blob workers before starting error capture for this case (WebKit navigation isolation).
   await page.goto('about:blank', { waitUntil: 'load' }).catch(() => {});
   await page.waitForTimeout(80);
@@ -3032,7 +3094,7 @@ async function runWebSlotCase(page, consoleErrors, { localOrigin, proxyEndpoint,
 
   // Standard AdsOS.init live render (real v4/websdk/assets/adsos.js)
   const initInfo = await page.evaluate(
-    async ({ endpoint, brandId, siteId, zoneId: zid, probeScriptUrl, expectPassback }) => {
+    async ({ endpoint, brandId, siteId, zoneId: zid, userKey: uk, probeScriptUrl, expectPassback }) => {
       try { sessionStorage.clear(); localStorage.clear(); } catch (_) {}
       const slot = document.getElementById('ad-slot');
       slot.innerHTML = '';
@@ -3041,6 +3103,7 @@ async function runWebSlotCase(page, consoleErrors, { localOrigin, proxyEndpoint,
         brandId,
         siteId,
         zoneId: zid,
+        ...(uk ? { userKey: uk } : {}),
         slot,
         ...(probeScriptUrl ? { probeScriptUrl, probeTimeoutMs: 12000 } : {}),
         ignoreDismissCooldown: true,
@@ -3063,6 +3126,7 @@ async function runWebSlotCase(page, consoleErrors, { localOrigin, proxyEndpoint,
       brandId: args.brandId,
       siteId: resolvedSiteId,
       zoneId,
+      userKey: userKey || '',
       probeScriptUrl: args.liveProbeUrl,
       expectPassback: Boolean(spec.isPassback),
     },
@@ -3290,7 +3354,7 @@ async function runWebSlotCase(page, consoleErrors, { localOrigin, proxyEndpoint,
   };
 }
 
-async function runLivePublisherCompatCheck(browser, args, tag, record, videosOut) {
+async function runLivePublisherCompatCheck(browser, args, tag, record, videosOut, userKey) {
   const pubSpecs = [
     { slug: 'news_light', title: 'Live Publisher · News Light', url: args.livePublisherUrl },
     { slug: 'dark_tech', title: 'Live Publisher · Dark Tech', url: args.liveDarkPublisherUrl },
@@ -3305,6 +3369,9 @@ async function runLivePublisherCompatCheck(browser, args, tag, record, videosOut
     deviceScaleFactor: 1,
     ...(args.videosDir ? { recordVideo: { dir: args.videosDir, size: { width: 1366, height: 900 } } } : {}),
   });
+  if (userKey) {
+    await context.addInitScript(adsosUserKeyInitScript, userKey);
+  }
   const page = await context.newPage();
   const consoleErrors = attachConsoleCollectors(page);
 
@@ -3424,6 +3491,7 @@ async function runCustomStylesAndSourcesSuite(pw, args, localOrigin, record, vid
   const browser = await browserType.launch(launchOpts);
   const proxyEndpoint = `${localOrigin}/live-proxy`;
   const tag = args.channel ? `${args.browser}-${args.channel}` : args.browser;
+  const fxUserKey = makeRunUserKey('fx');
 
   const desktopSpecs = [
     // Publisher Custom Styles with strict getComputedStyle color + layout assertions!
@@ -3508,7 +3576,7 @@ async function runCustomStylesAndSourcesSuite(pw, args, localOrigin, record, vid
     try {
       for (const spec of desktopSpecs) {
         try {
-          const res = await runWebSlotCase(deskPage, deskErrors, { localOrigin, proxyEndpoint, args, spec });
+          const res = await runWebSlotCase(deskPage, deskErrors, { localOrigin, proxyEndpoint, args, spec, userKey: fxUserKey });
           if (spec.id === 'custom_dark_row' || spec.id === 'custom_editorial') {
             styleComparison[spec.id] = res.detail;
           }
@@ -3558,7 +3626,7 @@ async function runCustomStylesAndSourcesSuite(pw, args, localOrigin, record, vid
     try {
       for (const spec of mobileSpecs) {
         try {
-          const res = await runWebSlotCase(mobPage, mobErrors, { localOrigin, proxyEndpoint, args, spec });
+          const res = await runWebSlotCase(mobPage, mobErrors, { localOrigin, proxyEndpoint, args, spec, userKey: fxUserKey });
           record(spec.id, res.ok, res.detail);
         } catch (err) {
           record(spec.id, false, {
@@ -3574,7 +3642,7 @@ async function runCustomStylesAndSourcesSuite(pw, args, localOrigin, record, vid
     }
 
     // 3. Optional Live Publisher Pages Compatibility Check
-    await runLivePublisherCompatCheck(browser, args, tag, record, videosOut);
+    await runLivePublisherCompatCheck(browser, args, tag, record, videosOut, fxUserKey);
 
     // 4. Non-Blocking Display & Probe Contract Check (Wave 15p permanent guarantee:
     //    never block eligible ad display or probe execution with 204/429/cooldown on the frontend;
@@ -3596,6 +3664,7 @@ async function runCustomStylesAndSourcesSuite(pw, args, localOrigin, record, vid
         body: JSON.stringify({
           site_id: nbSite,
           zone_id: nbZone,
+          user_key: fxUserKey,
           page_url: args.livePublisherUrl || 'https://news-ov.g41.greenpng.cc/',
           format: 'banner',
           consent: { region: 'NONE', denied: false },
