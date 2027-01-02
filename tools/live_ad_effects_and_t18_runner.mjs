@@ -129,44 +129,9 @@ export function normalizeOriginUrl(raw) {
   }
 }
 
-export function isTransientNetworkError(err) {
-  if (!err) return false;
-  const code = String(err.code || (err.cause && err.cause.code) || '').toUpperCase();
-  if (
-    code === 'ECONNRESET' ||
-    code === 'ETIMEDOUT' ||
-    code === 'EAI_AGAIN' ||
-    code === 'ENOTFOUND' ||
-    code === 'EPIPE' ||
-    code === 'ECONNREFUSED' ||
-    code === 'ERR_SOCKET_CLOSED' ||
-    code === 'UND_ERR_CONNECT_TIMEOUT' ||
-    code === 'UND_ERR_SOCKET'
-  ) {
-    return true;
-  }
-  const msg = String(err.message || err || '');
-  return (
-    /socket hang up|ECONNRESET|ETIMEDOUT|EAI_AGAIN|EPIPE|TLS handshake|Client network socket disconnected/i.test(msg) ||
-    /net::ERR_(?:CONNECTION_RESET|CONNECTION_CLOSED|TIMED_OUT|NAME_NOT_RESOLVED|HTTP2_PROTOCOL_ERROR|NETWORK_CHANGED|FAILED)/i.test(msg) ||
-    /NS_ERROR_(?:NET_RESET|NET_TIMEOUT|CONNECTION_REFUSED)/i.test(msg)
-  );
-}
-
-export async function retryOnTransientNetworkError(fn, { maxRetries = 2, backoffMs = 1000 } = {}) {
-  let lastErr;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await fn(attempt);
-    } catch (err) {
-      lastErr = err;
-      if (!isTransientNetworkError(err) || attempt === maxRetries) {
-        throw err;
-      }
-      await new Promise((r) => setTimeout(r, backoffMs));
-    }
-  }
-  throw lastErr;
+// Single-attempt fail-fast network policy (TO-01 / C-08: zero silent retry masking).
+export async function retryOnTransientNetworkError(fn) {
+  return await fn(0);
 }
 
 export function parseArgs(argv) {
@@ -1304,10 +1269,7 @@ function nodeHttpRequestOnce(method, targetUrl, reqHeaders = {}, bodyObj = undef
 }
 
 function nodeHttpRequest(method, targetUrl, reqHeaders = {}, bodyObj = undefined) {
-  return retryOnTransientNetworkError(() => nodeHttpRequestOnce(method, targetUrl, reqHeaders, bodyObj), {
-    maxRetries: 2,
-    backoffMs: 1000,
-  });
+  return nodeHttpRequestOnce(method, targetUrl, reqHeaders, bodyObj);
 }
 
 function escapeHtml(s) {
@@ -1408,7 +1370,7 @@ export function startLocalShowcaseServer(liveDisplayOrigin) {
             upReq.end();
           });
 
-        retryOnTransientNetworkError(forwardOnce, { maxRetries: 2, backoffMs: 1000 })
+        forwardOnce()
           .then((up) => {
             const outHeaders = {};
             for (const [k, v] of Object.entries(up.headers)) {
@@ -2267,7 +2229,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
 
   const contextOpts = {
     viewport: { width: 390, height: 844 },
-    deviceScaleFactor: process.platform === 'win32' && args.browser === 'chromium' ? 1 : 2,
+    deviceScaleFactor: 2,
     userAgent:
       'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
     ...(args.videosDir ? { recordVideo: { dir: args.videosDir, size: { width: 390, height: 844 } } } : {}),
@@ -2304,22 +2266,13 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
                 },
                 extraProps,
               );
-              let handle = null;
-              for (let attempt = 0; attempt < 4; attempt++) {
-                if (handle) {
-                  handle.unmount();
-                  mountEl.innerHTML = '';
-                }
-                handle = await window.AdsOSMiniAppRuntime.mount({ platform, mountEl, props });
-                const dl = Date.now() + 5000;
-                while (Date.now() < dl) {
-                  if (handle.instance.data.decision) break;
-                  const lastAdReq = handle.telemetry.requests.filter((r) => r.url.includes('/v1/ad/request')).pop();
-                  if (lastAdReq && lastAdReq.status === 204) break;
-                  await new Promise((r) => setTimeout(r, 80));
-                }
+              const handle = await window.AdsOSMiniAppRuntime.mount({ platform, mountEl, props });
+              const dl = Date.now() + 5000;
+              while (Date.now() < dl) {
                 if (handle.instance.data.decision) break;
-                if (attempt < 3) await new Promise((r) => setTimeout(r, 1200));
+                const lastAdReq = handle.telemetry.requests.filter((r) => r.url.includes('/v1/ad/request')).pop();
+                if (lastAdReq && lastAdReq.status === 204) break;
+                await new Promise((r) => setTimeout(r, 80));
               }
               window.__MP_HANDLE__ = handle;
               const d = handle.instance.data;
@@ -2700,22 +2653,17 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
             } catch (_) {}
 
             const slot = document.getElementById('ad-slot');
-            let res = null;
-            for (let attempt = 0; attempt < 4; attempt++) {
-              slot.innerHTML = '';
-              res = await window.AdsOS.init({
-                endpoint,
-                brandId,
-                siteId,
-                zoneId: zid,
-                slot,
-                ...(probeScriptUrl ? { probeScriptUrl, probeTimeoutMs: 12000 } : {}),
-                ...(checkPromo ? { promoCode: 'KOLRUN20' } : {}),
-                ignoreDismissCooldown: true,
-              });
-              if (res && res.ok && res.data && res.data.decision) break;
-              if (attempt < 3) await new Promise((r) => setTimeout(r, 1200));
-            }
+            slot.innerHTML = '';
+            const res = await window.AdsOS.init({
+              endpoint,
+              brandId,
+              siteId,
+              zoneId: zid,
+              slot,
+              ...(probeScriptUrl ? { probeScriptUrl, probeTimeoutMs: 12000 } : {}),
+              ...(checkPromo ? { promoCode: 'KOLRUN20' } : {}),
+              ignoreDismissCooldown: true,
+            });
             const dec = res && res.data && res.data.decision ? res.data.decision : null;
             return {
               filled: Boolean(dec),
@@ -2892,13 +2840,7 @@ async function runMiniAppAndKolSuite(pw, args, localOrigin, record, videosOut) {
         const targetUrl = `${args.liveDisplayOrigin}/v1/go/${encodeURIComponent(zoneId)}?site=${encodeURIComponent(kolSiteId)}&sub1=kol_runner_bio&promo_code=KOLRUN20${brandQs}`;
         const hdrs = args.brandId ? { 'X-AdsOS-Brand-ID': args.brandId } : {};
 
-        let slResp = null;
-        for (let attempt = 0; attempt < 4; attempt++) {
-          slResp = await nodeHttpRequest('GET', targetUrl, hdrs);
-          if (slResp.status === 302) break;
-          if (slResp.status !== 204 || attempt === 3) break;
-          await new Promise((r) => setTimeout(r, 1200));
-        }
+        const slResp = await nodeHttpRequest('GET', targetUrl, hdrs);
 
         const location = (slResp && slResp.headers.get('location')) || '';
         let cid = '';
@@ -3010,13 +2952,7 @@ async function runWebSlotCase(page, consoleErrors, { localOrigin, proxyEndpoint,
     const vastInfo = await page.evaluate(
       async ({ endpoint, brandId, siteId, zoneId: zid }) => {
         const url = window.AdsOSVast.buildVastUrl(endpoint, { brandId, siteId, zoneId: zid, placement: 'in_stream' });
-        let resp = null;
-        for (let attempt = 0; attempt < 4; attempt++) {
-          resp = await fetch(url, { headers: brandId ? { 'X-AdsOS-Brand-ID': brandId } : {} });
-          if (resp.status === 200) break;
-          if (resp.status !== 204 || attempt === 3) break;
-          await new Promise((r) => setTimeout(r, 1200));
-        }
+        const resp = await fetch(url, { headers: brandId ? { 'X-AdsOS-Brand-ID': brandId } : {} });
         if (!resp || resp.status !== 200) return { httpStatus: resp ? resp.status : 0, hasVast: false };
         const xml = await resp.text();
         if (!xml.includes('<VAST')) return { httpStatus: 200, hasVast: false };
@@ -3104,26 +3040,16 @@ async function runWebSlotCase(page, consoleErrors, { localOrigin, proxyEndpoint,
     async ({ endpoint, brandId, siteId, zoneId: zid, probeScriptUrl, expectPassback }) => {
       try { sessionStorage.clear(); localStorage.clear(); } catch (_) {}
       const slot = document.getElementById('ad-slot');
-      let res = null;
-      for (let attempt = 0; attempt < 4; attempt++) {
-        slot.innerHTML = '';
-        res = await window.AdsOS.init({
-          endpoint,
-          brandId,
-          siteId,
-          zoneId: zid,
-          slot,
-          ...(probeScriptUrl ? { probeScriptUrl, probeTimeoutMs: 12000 } : {}),
-          ignoreDismissCooldown: true,
-        });
-        const isPb = Boolean(
-          slot.getAttribute('data-passback') === '1' ||
-            (res && res.data && (res.data.passback === true || res.data.passback_html || (res.data.decision && res.data.decision.passback))),
-        );
-        if (expectPassback && isPb) break;
-        if (res && res.ok && res.data && res.data.decision && !res.data.decision.passback) break;
-        if (attempt < 3) await new Promise((r) => setTimeout(r, 1200));
-      }
+      slot.innerHTML = '';
+      const res = await window.AdsOS.init({
+        endpoint,
+        brandId,
+        siteId,
+        zoneId: zid,
+        slot,
+        ...(probeScriptUrl ? { probeScriptUrl, probeTimeoutMs: 12000 } : {}),
+        ignoreDismissCooldown: true,
+      });
       const d = (res && res.data && res.data.decision) || null;
       const isPassback = Boolean(
         slot.getAttribute('data-passback') === '1' ||
@@ -3395,61 +3321,42 @@ async function runLivePublisherCompatCheck(browser, args, tag, record, videosOut
       await page.waitForTimeout(100);
       const errStart = consoleErrors.length;
       try {
-        let diag = null;
-        let activePage = page;
-        let retryCtx = null;
+        await page.goto(ps.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.waitForFunction(
+          () => {
+            const tel =
+              window.__ADSOS_SITE_TELEMETRY ||
+              window.__ADSOS_DARK_TELEMETRY ||
+              window.__ADSOS_STORE_TELEMETRY ||
+              window.__ADSOS_VIDEO_TELEMETRY;
+            if (tel) return Boolean(tel.ready);
+            return Boolean(document.querySelector('iframe, [data-filled="1"], video'));
+          },
+          { timeout: 30000 },
+        ).catch(() => {});
+        await page.waitForTimeout(2600);
 
-        for (let attempt = 0; attempt < 2; attempt++) {
-          if (attempt === 1) {
-            retryCtx = await browser.newContext({ viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 });
-            activePage = await retryCtx.newPage();
-            activePage.on('pageerror', (e) => consoleErrors.push(`pageerror: ${String(e)}`));
-            activePage.on('console', (m) => {
-              if (m.type() === 'error') consoleErrors.push(`console.error: ${m.text()}`);
-            });
-          }
-          await retryOnTransientNetworkError(
-            () => activePage.goto(ps.url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
-            { maxRetries: 2, backoffMs: 1000 },
-          );
-          await activePage.waitForFunction(
-            () => {
-              const tel =
-                window.__ADSOS_SITE_TELEMETRY ||
-                window.__ADSOS_DARK_TELEMETRY ||
-                window.__ADSOS_STORE_TELEMETRY ||
-                window.__ADSOS_VIDEO_TELEMETRY;
-              if (tel) return Boolean(tel.ready);
-              return Boolean(document.querySelector('iframe, [data-filled="1"], video'));
-            },
-            { timeout: 30000 },
-          ).catch(() => {});
-          await activePage.waitForTimeout(2600);
-
-          diag = await activePage.evaluate(() => {
-            const iframes = Array.from(document.querySelectorAll('iframe')).filter((f) => {
-              const r = f.getBoundingClientRect();
-              return r.width >= 40 && r.height >= 40;
-            });
-            const adNodes = document.querySelectorAll('[data-filled="1"], [data-adsos-compliance="1"]').length;
-            const videos = document.querySelectorAll('video').length;
-            return {
-              title: document.title || '',
-              visibleIframes: iframes.length,
-              adNodes,
-              videos,
-              overflowPx: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
-            };
+        const diag = await page.evaluate(() => {
+          const iframes = Array.from(document.querySelectorAll('iframe')).filter((f) => {
+            const r = f.getBoundingClientRect();
+            return r.width >= 40 && r.height >= 40;
           });
-          if (diag.visibleIframes >= 1 || diag.videos >= 1 || diag.adNodes >= 1) break;
-          await new Promise((r) => setTimeout(r, 1500));
-        }
+          const adNodes = document.querySelectorAll('[data-filled="1"], [data-adsos-compliance="1"]').length;
+          const videos = document.querySelectorAll('video').length;
+          return {
+            title: document.title || '',
+            visibleIframes: iframes.length,
+            adNodes,
+            videos,
+            overflowPx: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+          };
+        });
         // Wait for visible creative images across live publisher host & ad iframes to finish trans-Pacific download
         {
           const imgDeadline = Date.now() + 5000;
           while (Date.now() < imgDeadline) {
             let pending = 0;
-            for (const f of [activePage.mainFrame(), ...activePage.frames()]) {
+            for (const f of [page.mainFrame(), ...page.frames()]) {
               pending += await f.evaluate(() => {
                 let n = 0;
                 for (const im of document.querySelectorAll('img')) {
@@ -3461,12 +3368,12 @@ async function runLivePublisherCompatCheck(browser, args, tag, record, videosOut
               }).catch(() => 0);
             }
             if (pending === 0) break;
-            await activePage.waitForTimeout(200);
+            await page.waitForTimeout(200);
           }
         }
 
-        const shot = await activePage.screenshot({ type: 'png', fullPage: true, animations: 'disabled' });
-        const croppedAd = await captureCroppedAdPng(activePage, [
+        const shot = await page.screenshot({ type: 'png', fullPage: true, animations: 'disabled' });
+        const croppedAd = await captureCroppedAdPng(page, [
           '[data-filled="1"] iframe',
           '[data-adsos-format] iframe',
           'iframe',
@@ -3477,8 +3384,6 @@ async function runLivePublisherCompatCheck(browser, args, tag, record, videosOut
         const pagePixels = analyzePngPixels(shot);
         const shotFile = `${caseId}.png`;
         if (args.screenshotsDir) fs.writeFileSync(path.join(args.screenshotsDir, shotFile), shot);
-
-        if (retryCtx) await retryCtx.close().catch(() => {});
 
         const caseErrs = consoleErrors.slice(errStart);
         const failures = [];
@@ -3649,7 +3554,7 @@ async function runCustomStylesAndSourcesSuite(pw, args, localOrigin, record, vid
     // 2. Mobile 390x844 responsive pass
     const mobCtx = await browser.newContext({
       viewport: { width: 390, height: 844 },
-      deviceScaleFactor: process.platform === 'win32' && args.browser === 'chromium' ? 1 : 2,
+      deviceScaleFactor: 2,
       ...(args.videosDir ? { recordVideo: { dir: args.videosDir, size: { width: 390, height: 844 } } } : {}),
     });
     const mobPage = await mobCtx.newPage();
@@ -3686,25 +3591,21 @@ async function runCustomStylesAndSourcesSuite(pw, args, localOrigin, record, vid
       const nbFailures = [];
 
       // (a) Unsealed + HeadlessChrome UA ad request -> MUST return HTTP 200 with filled decision
-      const hlRes = await retryOnTransientNetworkError(
-        () =>
-          fetch(`${dispOrigin}/v1/ad/request`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-AdsOS-Brand-ID': args.brandId || 'br_default',
-              'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36',
-            },
-            body: JSON.stringify({
-              site_id: nbSite,
-              zone_id: nbZone,
-              page_url: args.livePublisherUrl || 'https://news-ov.g41.greenpng.cc/',
-              format: 'banner',
-              consent: { region: 'NONE', denied: false },
-            }),
-          }),
-        { maxRetries: 2, backoffMs: 600 },
-      );
+      const hlRes = await fetch(`${dispOrigin}/v1/ad/request`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-AdsOS-Brand-ID': args.brandId || 'br_default',
+          'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36',
+        },
+        body: JSON.stringify({
+          site_id: nbSite,
+          zone_id: nbZone,
+          page_url: args.livePublisherUrl || 'https://news-ov.g41.greenpng.cc/',
+          format: 'banner',
+          consent: { region: 'NONE', denied: false },
+        }),
+      });
       const hlStatus = hlRes.status;
       const hlBody = hlStatus === 200 ? await hlRes.json().catch(() => ({})) : {};
       const hlCampaign = String((hlBody && hlBody.decision && hlBody.decision.campaignId) || '');
@@ -3919,29 +3820,22 @@ async function runSelfTest() {
   assert.equal(normalizeOriginUrl('https://display.g41.greenpng.cc:443/'), 'https://display.g41.greenpng.cc');
   assert.equal(normalizeOriginUrl('https://news-ov.g41.greenpng.cc/'), 'https://news-ov.g41.greenpng.cc');
   let retryCalls = 0;
-  const retryVal = await retryOnTransientNetworkError(
-    async () => {
+  await assert.rejects(
+    retryOnTransientNetworkError(async () => {
       retryCalls++;
-      if (retryCalls < 3) {
-        const e = new Error('transient reset');
-        e.code = 'ECONNRESET';
-        throw e;
-      }
-      return 'recovered';
-    },
-    { maxRetries: 2, backoffMs: 5 },
+      const e = new Error('transient reset');
+      e.code = 'ECONNRESET';
+      throw e;
+    }),
+    /transient reset/,
   );
-  assert.equal(retryVal, 'recovered');
-  assert.equal(retryCalls, 3, 'transient network error must retry up to 2 times');
+  assert.equal(retryCalls, 1, 'transient network error must fail fast on 1st attempt (no silent retry)');
   let assertCalls = 0;
   await assert.rejects(
-    retryOnTransientNetworkError(
-      async () => {
-        assertCalls++;
-        throw new Error('visual_assertion_failed');
-      },
-      { maxRetries: 2, backoffMs: 5 },
-    ),
+    retryOnTransientNetworkError(async () => {
+      assertCalls++;
+      throw new Error('visual_assertion_failed');
+    }),
     /visual_assertion_failed/,
   );
   assert.equal(assertCalls, 1, 'non-network/assertion failures must NEVER be retried');

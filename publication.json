@@ -49,12 +49,12 @@
     {
       "path": "tools/live_ad_effects_and_t18_runner.mjs",
       "type": "distribution",
-      "sha256": "c12903d32b226205655ac34b5ae783f284ca677234cc20052b7f877659328488"
+      "sha256": "dcb0cac517b1c7c843b19ff66ed6b3f78e75ee0d8a5908572d3e29b97a7319e6"
     },
     {
       "path": "tools/real_multi_sdk_live_runner.mjs",
       "type": "distribution",
-      "sha256": "e3b91647c2633cbd10200856e680127da1c0f3c21d23019cc8962343d3c8117d"
+      "sha256": "d40c65971d3c029a288b982f5ac2c15ac7aff255f34e81accec6887f41f89b5b"
     },
     {
       "path": "tools/safari_real_webdriver_e2e.mjs",
@@ -79,7 +79,7 @@
     {
       "path": "tools/websdk_browser_e2e.mjs",
       "type": "distribution",
-      "sha256": "7b63d28ab8a558dedda9a8d006f796276c2528cb388e16f46673f74186972277"
+      "sha256": "200b92ed37c829d275f2dee6d2c0cdcc9bb2920702e8c6515fc808803830e056"
     },
     {
       "path": "v4/plugins/discourse/discourse-adsos4.zip",

@@ -4459,11 +4459,7 @@ async function runLiveClusterMode(args, pw) {
             s.onerror = () => resolve(false);
             document.head.appendChild(s);
           });
-          if (await loadOnce(src)) return { loaded: true, attempt: 1 };
-          await new Promise((r) => setTimeout(r, 800));
-          const sep = src.includes('?') ? '&' : '?';
-          if (await loadOnce(`${src}${sep}_retry=1`)) return { loaded: true, attempt: 2 };
-          return { loaded: false, attempt: 2 };
+          return { loaded: await loadOnce(src), attempt: 1 };
         },
         { src: args.liveProbeUrl, po: probeOrigin, grt: probeGrt, sid: args.siteId },
       );

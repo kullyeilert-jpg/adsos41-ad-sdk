@@ -133,24 +133,9 @@ function parseArgs(argv) {
 }
 
 /**
- * Bounded network-level TCP transient error check.
- * D-02 Part 1: NEVER retry HTTP 204/no-fill or any HTTP status — only retry genuine
- * low-level socket drops before an HTTP response is received.
- */
-const TRANSIENT_TCP_ERR_CODES = new Set([
-  'ECONNRESET',
-  'ETIMEDOUT',
-  'EPIPE',
-  'EAI_AGAIN',
-  'ENOTFOUND',
-  'ECONNREFUSED',
-  'UND_ERR_SOCKET',
-]);
-
-/**
  * Node http/https fetch-compatible transport for non-browser native SDK shims
  * (does not inject browser-only `Sec-Fetch-Mode: cors`, enforces TLS 1.3 for HTTPS).
- * Retries at most 2 times on transient TCP/socket errors only (NEVER on HTTP 204/no-fill).
+ * Single-attempt fail-fast (TO-01 / C-08: zero silent retry masking).
  */
 function createNativeNodeFetch(extraCaFile) {
   const ca = extraCaFile ? fs.readFileSync(extraCaFile) : undefined;
@@ -208,21 +193,7 @@ function createNativeNodeFetch(extraCaFile) {
     });
   }
   return async function nativeNodeFetch(targetUrl, init = {}) {
-    const maxNetworkAttempts = 3;
-    let lastErr;
-    for (let attempt = 0; attempt < maxNetworkAttempts; attempt++) {
-      try {
-        return await sendOnce(targetUrl, init);
-      } catch (err) {
-        lastErr = err;
-        const code = String((err && (err.code || (err.cause && err.cause.code))) || '');
-        if (!TRANSIENT_TCP_ERR_CODES.has(code) || attempt >= maxNetworkAttempts - 1) {
-          throw err;
-        }
-        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
-      }
-    }
-    throw lastErr;
+    return sendOnce(targetUrl, init);
   };
 }
 
@@ -1101,22 +1072,16 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
         window.AdsosCMP.acceptAll();
         await new Promise((r) => setTimeout(r, 150));
 
-        // 2. Real AdsOS.init SafeFrame render + 2-phase IO viewability (bounded cold-lease warmup retry)
+        // 2. Real AdsOS.init SafeFrame render + 2-phase IO viewability (single attempt, zero retry masking)
         const slot = document.getElementById('web-slot');
-        let initRes = null;
-        const maxWarm = offlineFixture ? 1 : 4;
-        for (let i = 0; i < maxWarm; i++) {
-          initRes = await window.AdsOS.init({
-            endpoint: ep,
-            brandId,
-            siteId,
-            zoneId,
-            slot,
-            probeTimeoutMs: 3000,
-          });
-          if (initRes && initRes.ok && initRes.data && initRes.data.decision) break;
-          if (i < maxWarm - 1) await new Promise((r) => setTimeout(r, 1200));
-        }
+        const initRes = await window.AdsOS.init({
+          endpoint: ep,
+          brandId,
+          siteId,
+          zoneId,
+          slot,
+          probeTimeoutMs: 3000,
+        });
         const filled = Boolean(initRes && initRes.ok && initRes.data && initRes.data.decision);
         const decision = filled ? initRes.data.decision : null;
         await new Promise((r) => setTimeout(r, 1300));
@@ -1126,17 +1091,12 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
           [{ bidId: 'pb_real_1', params: { endpoint: ep, brandId, siteId, zoneId, currency: 'USD' }, mediaTypes: { banner: { sizes: [[300, 250], [320, 50]] } } }],
           { uspConsent: '1YNN' },
         );
-        let pbStatus = 0;
-        for (let i = 0; i < maxWarm; i++) {
-          const pbResp = await fetch(pbReq.url, {
-            method: pbReq.method,
-            headers: Object.assign({ 'Content-Type': 'application/json' }, pbReq.options?.customHeaders || {}),
-            body: pbReq.data,
-          });
-          pbStatus = pbResp.status;
-          if (pbStatus === 200) break;
-          if (i < maxWarm - 1) await new Promise((r) => setTimeout(r, 1200));
-        }
+        const pbResp = await fetch(pbReq.url, {
+          method: pbReq.method,
+          headers: Object.assign({ 'Content-Type': 'application/json' }, pbReq.options?.customHeaders || {}),
+          body: pbReq.data,
+        });
+        const pbStatus = pbResp.status;
 
         // 4. Real adsos-vast.js through proxy
         const vastUrl = window.AdsOSVast.buildVastUrl(ep, {
@@ -1146,14 +1106,8 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
           ...(publisherId ? { publisherId } : {}),
           placement: 'in_stream',
         });
-        let vastResp = null;
-        let vastStatus = 0;
-        for (let i = 0; i < maxWarm; i++) {
-          vastResp = await fetch(vastUrl, { headers: brandId ? { 'X-AdsOS-Brand-ID': brandId } : {} });
-          vastStatus = vastResp.status;
-          if (vastStatus === 200) break;
-          if (i < maxWarm - 1) await new Promise((r) => setTimeout(r, 1200));
-        }
+        const vastResp = await fetch(vastUrl, { headers: brandId ? { 'X-AdsOS-Brand-ID': brandId } : {} });
+        const vastStatus = vastResp.status;
         if (vastStatus === 200) {
           const xml = await vastResp.text();
           if (xml.includes('<VAST')) {
