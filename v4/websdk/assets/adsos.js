@@ -4323,10 +4323,37 @@
     return { consent: normalized, rawConsent: merged, receiptId: receiptId };
   }
 
+  function resolveTransportKeepalive(url, options, reqOptions) {
+    if (reqOptions && typeof reqOptions.keepalive === 'boolean') {
+      return reqOptions.keepalive;
+    }
+    if (options && typeof options.keepalive === 'boolean') {
+      return options.keepalive;
+    }
+    var pathname = '';
+    try {
+      pathname = new URL(String(url || ''), 'https://adsos.invalid').pathname || '';
+    } catch (_) {
+      pathname = String(url || '').split(/[?#]/)[0];
+    }
+    // Never enable fetch keepalive on ad-decision / SDK config fetches (WebKit enforces strict
+    // 64KiB / concurrent keepalive limits and may cancel or reject decision fetches).
+    if (/\/v1\/vast\/event(?:$|\/)/i.test(pathname)) {
+      return true;
+    }
+    if (/\/v1\/(spc|ad\/request|sdk\/config|vast)(?:$|\/)/i.test(pathname)) {
+      return false;
+    }
+    // Keepalive applies strictly to fire-and-forget telemetry, tracking, and release beacons.
+    if (/\/v1\/(events(?:\/batch)?|reservations\/release|imp|view|click|track|verification\/events|push\/event|public\/(?:ad-feedback|cmp\/receipt))(?:$|\/)/i.test(pathname)) {
+      return true;
+    }
+    return false;
+  }
+
   function createBrowserTransport(endpoint, options) {
     if (!endpoint) throw new Error('endpoint is required');
     var fetchImpl = (options && options.fetchImpl) || (typeof fetch === 'function' ? fetch : null);
-    var keepalive = Boolean(!options || options.keepalive !== false);
     var defaultTimeoutMs = options && typeof options.timeoutMs === 'number' && options.timeoutMs > 0
       ? options.timeoutMs
       : DEFAULT_TIMEOUT_MS;
@@ -4342,7 +4369,7 @@
       var init = {
         method: httpMethod,
         headers: headers,
-        keepalive: keepalive,
+        keepalive: resolveTransportKeepalive(url, options, reqOptions),
       };
       if (payload !== undefined && httpMethod !== 'GET') {
         init.headers['content-type'] = 'application/json';
@@ -5189,16 +5216,22 @@
     var isFixedPill = Boolean(opts.isFixedChrome && !isOverlayBar);
     var barZ = (isOverlayBar || isFixedPill) ? '2147483647' : '20';
     var slotH = (decision && decision.height > 0) ? decision.height : 90;
+    var slotW = (decision && decision.width > 0) ? decision.width : 0;
+    if (!slotW && container && typeof container.clientWidth === 'number' && container.clientWidth > 0) {
+      slotW = container.clientWidth;
+    }
     var fmtName = String(opts.format || (decision && decision.presentation) || '').toLowerCase();
     var isStickyFmt = fmtName === 'sticky_bar';
     var isOutStreamFmt = fmtName === 'out_stream';
     var isBottomDockedFmt = isStickyFmt || isOutStreamFmt || fmtName === 'floating' || fmtName === 'slider' || fmtName === 'layer';
+    var isNarrowWidth = Boolean(!isOverlayBar && !isPushFmt && slotW > 0 && slotW <= 220);
     var ovWidth = isOverlayBar ? ((typeof opts.cardWidth === 'number' && opts.cardWidth > 0) ? opts.cardWidth : 320) : 0;
     var isNarrowOverlayBar = Boolean(isOverlayBar && ovWidth <= 380);
     var isCompactChip = Boolean(
       !isOverlayBar && !isPushFmt && (
         isStickyFmt ||
         slotH <= 90 ||
+        isNarrowWidth ||
         (isMobileViewport() && isFixedPill && slotH <= 100)
       )
     );
@@ -5224,12 +5257,15 @@
       // (above the video footer, 100% clear of top-right video timecodes like 00:05 / 00:06 and bottom-left countdown).
       bar.style.cssText = 'position:absolute;bottom:50px;right:48px;top:auto;z-index:' + barZ + ';pointer-events:auto;display:inline-flex;align-items:center;gap:4px;font:600 10px/1.3 ' + panelFont + ';color:#f8fafc;background:rgba(15,23,42,0.76);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-radius:999px;padding:2px 8px;box-shadow:0 1px 4px rgba(0,0,0,0.28);max-width:calc(100% - 160px);box-sizing:border-box;';
     } else {
-      // Sleek in-frame translucent frosted top-right AdChoices pill (0px height/width inflation on IAB slots; ultra-compact on <=60px strips!).
+      // Sleek in-frame translucent frosted top-right AdChoices pill (0px height/width inflation on IAB slots; ultra-compact on <=60px strips and narrow <=220px slots!).
       var isStrip50 = isCompactChip && slotH <= 60;
-      var pillPad = isStrip50 ? '1px 4px' : (isCompactChip ? '1px 5px' : '2px 8px');
-      var pillPos = isStrip50 ? 'top:1px;right:1px;' : 'top:4px;right:4px;';
-      var pillFont = isStrip50 ? ('font:600 9px/1.15 ' + panelFont) : ('font:600 10px/1.3 ' + panelFont);
-      bar.style.cssText = 'position:absolute;' + pillPos + 'z-index:' + barZ + ';pointer-events:auto;display:inline-flex;align-items:center;gap:' + (isCompactChip ? '3px' : '4px') + ';' + pillFont + ';color:#f8fafc;background:rgba(15,23,42,' + (isCompactChip ? '0.68' : '0.72') + ');backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-radius:999px;padding:' + pillPad + ';box-shadow:0 1px 4px rgba(0,0,0,0.2);max-width:calc(100% - 6px);box-sizing:border-box;';
+      var isUltraCompact = isStrip50 || isNarrowWidth;
+      var pillPad = isUltraCompact ? '1px 4px' : (isCompactChip ? '1px 5px' : '2px 8px');
+      var pillPos = isStrip50 ? 'top:1px;right:1px;' : (isNarrowWidth ? 'top:2px;right:2px;' : 'top:4px;right:4px;');
+      var pillMaxW = isStrip50 ? 'calc(100% - 2px)' : (isNarrowWidth ? 'calc(100% - 4px)' : 'calc(100% - 6px)');
+      var pillFont = isUltraCompact ? ('font:600 9px/1.15 ' + panelFont) : ('font:600 10px/1.3 ' + panelFont);
+      var pillWrap = isNarrowWidth ? 'flex-wrap:wrap;justify-content:flex-end;' : '';
+      bar.style.cssText = 'position:absolute;' + pillPos + 'z-index:' + barZ + ';pointer-events:auto;display:inline-flex;' + pillWrap + 'align-items:center;gap:' + (isCompactChip ? '3px' : '4px') + ';' + pillFont + ';color:#f8fafc;background:rgba(15,23,42,' + (isCompactChip ? '0.68' : '0.72') + ');backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-radius:' + (isNarrowWidth ? '10px' : '999px') + ';padding:' + pillPad + ';box-shadow:0 1px 4px rgba(0,0,0,0.2);max-width:' + pillMaxW + ';box-sizing:border-box;';
     }
     if (typeof bar.addEventListener === 'function') {
       bar.addEventListener('click', function (ev) {
@@ -5239,12 +5275,14 @@
     var left = document.createElement('span');
     left.style.cssText = isOverlayBar
       ? 'display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0;flex:1 1 auto;'
-      : 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap;';
+      : 'display:inline-flex;align-items:center;gap:4px;white-space:nowrap;min-width:0;max-width:100%;overflow:hidden;';
     var primaryAdSpan = null;
     if (c.ad_label_required !== false) {
       primaryAdSpan = document.createElement('span');
       primaryAdSpan.setAttribute('data-adsos-ad-label', '1');
-      primaryAdSpan.style.cssText = 'display:inline-flex;align-items:center;white-space:nowrap;flex:0 0 auto;';
+      primaryAdSpan.style.cssText = isNarrowWidth
+        ? 'display:inline-block;white-space:nowrap;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;'
+        : 'display:inline-flex;align-items:center;white-space:nowrap;flex:0 0 auto;';
       primaryAdSpan.textContent = String(c.ad_label_text || 'Ad');
       left.appendChild(primaryAdSpan);
     }
@@ -5270,7 +5308,7 @@
     bar.appendChild(left);
     bar.__adsosLeftSlot__ = left;
     var right = document.createElement('span');
-    right.style.cssText = 'display:inline-flex;align-items:center;gap:' + (isCompactChip ? '3px' : '4px') + ';margin-left:auto;flex:0 0 auto;position:relative;z-index:' + barZ + ';';
+    right.style.cssText = 'display:inline-flex;align-items:center;gap:' + (isCompactChip ? '3px' : '4px') + ';margin-left:auto;flex:0 0 auto;max-width:100%;flex-wrap:wrap;position:relative;z-index:' + barZ + ';';
     var compactDisclosureEls = extraMetaSpan ? [extraMetaSpan] : [];
     if (safeWhyUrl) {
       var why = document.createElement('a');
@@ -5323,7 +5361,7 @@
         cel.style.display = show ? 'inline-flex' : 'none';
       }
       if (!isStickyFmt && bar.style) {
-        bar.style.padding = show ? '2px 8px' : '1px 4px';
+        bar.style.padding = (show && !isNarrowWidth) ? '2px 8px' : '1px 4px';
       }
     }
     if (isCompactChip && typeof bar.addEventListener === 'function') {
@@ -5376,7 +5414,7 @@
       reportBtn.setAttribute('data-adsos-feedback', '1');
       reportBtn.setAttribute('aria-label', (opts.i18n && opts.i18n.report_ad) || 'Report or mute ad');
       reportBtn.setAttribute('title', (opts.i18n && opts.i18n.report_ad) || 'AdChoices · Report or mute ad');
-      var rptHitPx = isCompactChip ? '20px' : '18px';
+      var rptHitPx = isNarrowWidth ? '18px' : (isCompactChip ? '20px' : '18px');
       reportBtn.style.cssText = 'background:none;border:0;color:#e2e8f0;text-decoration:none;cursor:pointer;font-size:11px;font-weight:700;line-height:1;padding:0 2px;min-width:' + rptHitPx + ';min-height:' + rptHitPx + ';display:inline-flex;align-items:center;justify-content:center;border-radius:999px;';
       panel = document.createElement('div');
       panel.setAttribute('data-adsos-feedback-panel', '1');
@@ -5545,7 +5583,7 @@
     }
     if (showClose) {
       var hasCustomStyle44 = Boolean(decision.style && String(decision.style.style_id || decision.style.styleId || '') !== 'zone-controls');
-      var closeMinPx = (opts.enforce44Close || isOverlayBar || hasCustomStyle44) ? 44 : (isStickyFmt ? 20 : 24);
+      var closeMinPx = (opts.enforce44Close || isOverlayBar || (hasCustomStyle44 && !isNarrowWidth)) ? 44 : ((isStickyFmt || isNarrowWidth) ? 20 : 24);
       var closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.textContent = closeDelaySec > 0 ? (closeDelaySec + 's') : '✕';
@@ -8458,7 +8496,7 @@
     }
 
     async function fetchConfig() {
-      var res = await send(SDK_PATHS.sdkConfig, undefined, 'GET');
+      var res = await send(SDK_PATHS.sdkConfig, undefined, 'GET', { keepalive: false });
       if (res && res.ok && res.data && typeof res.data === 'object') {
         resolvedSdkConfig = res.data;
         session.sdkConfig = res.data;
@@ -8569,7 +8607,7 @@
         format: c.format || config.format || '',
         consent_state: consentSummary,
       });
-      var res = await send(SDK_PATHS.adRequest, payload, 'POST', { headers: reqHeaders });
+      var res = await send(SDK_PATHS.adRequest, payload, 'POST', { headers: reqHeaders, keepalive: false });
       if (res && res.ok && res.data && res.data.debug && isValidServerDebugGrant(res.data.debug, Date.now())) {
         resolvedSdkConfig = Object.assign({}, resolvedSdkConfig || {}, { debug: res.data.debug });
       }
@@ -8650,7 +8688,7 @@
         dom_sample_seq: typeof opts.dom_sample_seq === 'number' ? opts.dom_sample_seq : domSampleSeq,
         dom_sample: diag.dom_sample,
       };
-      var res = await send(SDK_PATHS.events, body, 'POST');
+      var res = await send(SDK_PATHS.events, body, 'POST', { keepalive: true });
       return Object.assign({ sampled: true, dom_sample_rate_bps: effectiveRate, diagnostics: diag }, res);
     }
 
@@ -8753,7 +8791,7 @@
       } else if (!liveSeal && lastProbe && lastProbe.sealed_evidence) {
         reqHeaders['X-Adsos-Sealed-Evidence'] = lastProbe.sealed_evidence;
       }
-      var batchRes = await send(batchOverride || SDK_PATHS.eventsBatch, { events: events }, 'POST', { headers: reqHeaders });
+      var batchRes = await send(batchOverride || SDK_PATHS.eventsBatch, { events: events }, 'POST', { headers: reqHeaders, keepalive: true });
       if (batchRes && typeof batchRes === 'object') {
         batchRes.__sentEvents = events;
         batchRes.__sentHeaders = reqHeaders;
@@ -8825,7 +8863,8 @@
           sig: session.impProof.sig,
           reason: reason || 'no_render',
         },
-        'POST'
+        'POST',
+        { keepalive: true }
       );
     }
 
@@ -8889,7 +8928,7 @@
       };
       var reqHeaders = {};
       if (brandId) reqHeaders['X-AdsOS-Brand-ID'] = brandId;
-      return send(SDK_PATHS.spc, payload, 'POST', { headers: reqHeaders });
+      return send(SDK_PATHS.spc, payload, 'POST', { headers: reqHeaders, keepalive: false });
     }
 
     async function subscribePush(opts) {
