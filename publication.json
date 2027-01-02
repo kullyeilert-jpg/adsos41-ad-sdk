@@ -44,7 +44,7 @@
     {
       "path": "tools/check_public.py",
       "type": "distribution",
-      "sha256": "f88e6898efe9c25d8a1c531a80829e9cbe7b39e79e306826e4e319fdeb88dff0"
+      "sha256": "40a549b4715936d9f65ce840925048ac74b62a84446c2d7a5a6d5c80cada5245"
     },
     {
       "path": "tools/live_ad_effects_and_t18_runner.mjs",
