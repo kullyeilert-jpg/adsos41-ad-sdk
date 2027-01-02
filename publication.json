@@ -9,7 +9,7 @@
     {
       "path": ".github/workflows/v4-checks.yml",
       "type": "distribution",
-      "sha256": "89e81ec1d18fe8b190bf74c88a5d506571c91e8fe27e20cb1b43c0558957c445"
+      "sha256": "7e27440345ca53aff7dac3c79fbf913b5b310157a57184adc362a151ee7c7ac3"
     },
     {
       "path": ".gitignore",

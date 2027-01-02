@@ -1131,6 +1131,7 @@ jobs:
               static let nativeSiteId = "${LIVE_NATIVE_SITE_ID}"
               static let nativeZoneId = "${LIVE_NATIVE_ZONE_ID}"
               static let brandId = "${LIVE_BRAND_ID}"
+              static let expectCdnOrigin = "${EXPECT_CDN_ORIGIN}"
               static let shotDir = "$RUNNER_TEMP/ios-live-shots"
               static let specPath = "$RUNNER_TEMP/ios_slot_spec.json"
           }
@@ -1150,6 +1151,93 @@ jobs:
                       if let found = findSubview(ofType: type, in: sub) { return found }
                   }
                   return nil
+              }
+
+              private func readOptionalStringProperty(named name: String, on object: Any) -> String? {
+                  for child in Mirror(reflecting: object).children where child.label == name {
+                      let valMirror = Mirror(reflecting: child.value)
+                      if valMirror.displayStyle == .optional {
+                          guard let inner = valMirror.children.first?.value else { return nil }
+                          return (inner as? String) ?? String(describing: inner)
+                      }
+                      return (child.value as? String) ?? String(describing: child.value)
+                  }
+                  return nil
+              }
+
+              @MainActor
+              private func prewarmSimulatorSessionAndWebView(proxyHealthURL: URL, cdnURLCandidates: [String]) async {
+                  let startedAt = Date()
+                  // 1. Pre-warm URLSession (proxy loopback + direct Simulator HTTPS DNS/TLS/networkd to CDN origin)
+                  // Note: Never proxy cdn-media locally and never pre-fetch creative image bytes into URLCache.
+                  do {
+                      var hReq = URLRequest(url: proxyHealthURL)
+                      hReq.cachePolicy = .reloadIgnoringLocalCacheData
+                      hReq.timeoutInterval = 10
+                      let (_, resp) = try await URLSession.shared.data(for: hReq)
+                      let st = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                      print("[LiveWireWarmup] proxy healthz status=\(st)")
+                  } catch {
+                      print("[LiveWireWarmup] proxy healthz error=\(String(describing: error))")
+                  }
+
+                  var seenOrigins = Set<String>()
+                  var originRootURLs: [URL] = []
+                  for raw in cdnURLCandidates {
+                      let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                      guard !trimmed.isEmpty,
+                            let u = URL(string: trimmed),
+                            let scheme = u.scheme?.lowercased(),
+                            scheme == "https",
+                            let host = u.host, !host.isEmpty else { continue }
+                      let portPart = u.port.map { ":\($0)" } ?? ""
+                      let originKey = "\(scheme)://\(host)\(portPart)"
+                      if seenOrigins.insert(originKey).inserted,
+                         let rootURL = URL(string: "\(originKey)/") {
+                          originRootURLs.append(rootURL)
+                      }
+                  }
+                  if !originRootURLs.isEmpty {
+                      let warmSession = AdsosClient.makeDefaultSecureSession(ephemeral: true)
+                      defer { warmSession.finishTasksAndInvalidate() }
+                      for originURL in originRootURLs {
+                          var req = URLRequest(url: originURL)
+                          req.httpMethod = "HEAD"
+                          req.cachePolicy = .reloadIgnoringLocalCacheData
+                          req.timeoutInterval = 10
+                          do {
+                              let (_, resp) = try await warmSession.data(for: req)
+                              let st = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                              print("[LiveWireWarmup] URLSession TLS warmup origin=\(originURL.absoluteString) status=\(st)")
+                          } catch {
+                              print("[LiveWireWarmup] URLSession TLS warmup origin=\(originURL.absoluteString) error=\(String(describing: error))")
+                          }
+                      }
+                  }
+
+                  // 2. Pre-warm WKWebView (com.apple.WebKit.WebContent / Networking / WebPrivacy XPC) with about:blank
+                  // before starting the creative decode polling window.
+                  let warmWin = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 50))
+                  warmWin.isHidden = false
+                  let warmWeb = WKWebView(frame: warmWin.bounds)
+                  warmWin.addSubview(warmWeb)
+                  warmWeb.load(URLRequest(url: URL(string: "about:blank")!))
+                  var warmReady = false
+                  for _ in 0..<80 {
+                      warmWin.layoutIfNeeded()
+                      if !warmWeb.isLoading,
+                         let rs = try? await warmWeb.evaluateJavaScript("document.readyState") as? String,
+                         rs == "complete" {
+                          warmReady = true
+                          break
+                      }
+                      try? await Task.sleep(nanoseconds: 250_000_000)
+                  }
+                  warmWeb.stopLoading()
+                  warmWeb.removeFromSuperview()
+                  warmWin.isHidden = true
+                  let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+                  print("[LiveWireWarmup] WKWebView about:blank ready=\(warmReady) elapsed_ms=\(elapsedMs)")
               }
 
               private func imageHasVariance(_ img: UIImage?) -> Bool {
@@ -1226,6 +1314,17 @@ jobs:
                       }
                   }
 
+                  // Pre-warm Simulator URLSession + WKWebView (about:blank + direct CDN origin TLS/DNS)
+                  // BEFORE rendering creatives or starting the decode polling window.
+                  await prewarmSimulatorSessionAndWebView(
+                      proxyHealthURL: URL(string: "http://127.0.0.1:18787/__proxy/healthz")!,
+                      cdnURLCandidates: [
+                          LiveWireConfig.expectCdnOrigin,
+                          liveDec.imageUrl ?? "",
+                          nativeDec.imageUrl ?? "",
+                      ]
+                  )
+
                   let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
                   window.backgroundColor = UIColor(red: 0.97, green: 0.98, blue: 0.99, alpha: 1.0)
                   window.isHidden = false
@@ -1238,11 +1337,19 @@ jobs:
                   navBar.text = "AdsOS iOS News App"
                   window.addSubview(navBar)
 
+                  var bannerOnErrorDesc: String? = nil
                   let banner = AdsosBannerView(client: client, frame: CGRect(x: 35, y: 104, width: 320, height: 50))
+                  banner.onError = { err in
+                      bannerOnErrorDesc = String(describing: err)
+                  }
                   banner.renderDecision(liveDec)
                   window.addSubview(banner)
 
+                  var nativeOnErrorDesc: String? = nil
                   let nativeView = AdsosNativeAdView(client: client, frame: CGRect(x: 16, y: 172, width: 358, height: 330))
+                  nativeView.onError = { err in
+                      nativeOnErrorDesc = String(describing: err)
+                  }
                   nativeView.bind(nativeDec)
                   window.addSubview(nativeView)
 
@@ -1280,8 +1387,36 @@ jobs:
                       if bannerDomReady && nativeImgReady { break }
                       try await Task.sleep(nanoseconds: 250_000_000)
                   }
-                  XCTAssertTrue(bannerDomReady, "iOS AdsosBannerView WKWebView failed to decode remote creative image")
-                  XCTAssertTrue(nativeImgReady, "iOS AdsosNativeAdView UIImageView failed to decode remote creative image")
+                  var diagSuffix = ""
+                  if !bannerDomReady || !nativeImgReady {
+                      let bannerLastDiag = readOptionalStringProperty(named: "lastLoadFailureDiagnostic", on: banner) ?? "<nil>"
+                      var webDomDiag = "<no_wkwebview>"
+                      if let web = wk {
+                          if let raw = try? await web.evaluateJavaScript("(() => { const imgs = Array.from(document.images || []); return JSON.stringify({ readyState: document.readyState, imgCount: imgs.length, imgs: imgs.map(i => ({ src: i.currentSrc || i.src || '', complete: !!i.complete, naturalWidth: i.naturalWidth || 0, naturalHeight: i.naturalHeight || 0 })) }); })()") as? String {
+                              webDomDiag = raw
+                          } else {
+                              webDomDiag = "<js_eval_failed>"
+                          }
+                      }
+                      let nativeImgSize = nativeImgView?.image.map { "\(Int($0.size.width))x\(Int($0.size.height))" } ?? "<nil>"
+                      let diagSummary = [
+                          "bannerDomReady=\(bannerDomReady)",
+                          "nativeImgReady=\(nativeImgReady)",
+                          "banner.decision.imageUrl=\(liveDec.imageUrl ?? "<nil>")",
+                          "native.decision.imageUrl=\(nativeDec.imageUrl ?? "<nil>")",
+                          "banner.hasRenderFailed=\(banner.hasRenderFailed)",
+                          "banner.lastLoadFailureDiagnostic=\(bannerLastDiag)",
+                          "banner.onError=\(bannerOnErrorDesc ?? "<nil>")",
+                          "webView.isLoading=\(wk.map { String($0.isLoading) } ?? "<nil>")",
+                          "webDom=\(webDomDiag)",
+                          "native.onError=\(nativeOnErrorDesc ?? "<nil>")",
+                          "nativeImg.size=\(nativeImgSize)",
+                      ].joined(separator: " | ")
+                      print("[LiveWireHostUITest][DIAG] \(diagSummary)")
+                      diagSuffix = " [\(diagSummary)]"
+                  }
+                  XCTAssertTrue(bannerDomReady, "iOS AdsosBannerView WKWebView failed to decode remote creative image\(diagSuffix)")
+                  XCTAssertTrue(nativeImgReady, "iOS AdsosNativeAdView UIImageView failed to decode remote creative image\(diagSuffix)")
 
                   if let web = wk {
                       _ = try? await web.evaluateJavaScript("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
@@ -1469,6 +1604,7 @@ jobs:
           ')
             echo "Using live iOS Simulator UDID: $SIM_ID"
             xcrun simctl boot "$SIM_ID" || true
+            xcrun simctl bootstatus "$SIM_ID" -b
             xcodebuild test -scheme AdsosSDK -destination "platform=iOS Simulator,id=$SIM_ID" -only-testing:AdsosSDKTests/LiveWireHostUITest
           )
           curl -sf http://127.0.0.1:18787/__proxy/report > "$RUNNER_TEMP/ios-wire-report.json"
