@@ -246,6 +246,7 @@ async function warmBudgetLease(fetchFn, proxyOrigin, args) {
         requestId: `warm_${i}_${Date.now().toString(36)}`,
         siteId: args.siteId,
         zoneId: args.zoneId,
+        userKey: `warm_${runNonce}`,
         ...(args.brandId ? { brand_id: args.brandId } : {}),
         device: { type: 'mobile', os: 'android', width: 320, height: 50 },
         consent: { region: 'NONE', withdrawn: false, denied: false },
@@ -650,11 +651,12 @@ async function runMiniProgramRealSdks(proxyOrigin, nativeFetch, args, record, ca
     try {
       const cli = new sp.Ctor({ endpoint: proxyOrigin, brandId: args.brandId });
       const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
+      const mpUserKey = `open_${sp.name}_${runNonce}`;
       const res = await cli.requestAd({
         siteId: args.siteId,
         zoneId: args.zoneId,
         ...pubOpt,
-        openId: `open_${sp.name}_${runNonce}`,
+        openId: mpUserKey,
         consent: { region: 'NONE', withdrawn: false, denied: false },
       });
       assert.equal(res.status, 200, `${sp.name} expected 200 fill, got ${res.status}`);
@@ -669,6 +671,7 @@ async function runMiniProgramRealSdks(proxyOrigin, nativeFetch, args, record, ca
         decision: res.body.decision,
         siteId: args.siteId,
         zoneId: args.zoneId,
+        userKey: mpUserKey,
         reasonCode: 'irrelevant',
         action: 'report',
       });
@@ -676,6 +679,7 @@ async function runMiniProgramRealSdks(proxyOrigin, nativeFetch, args, record, ca
       const cmp = await cli.submitCmpReceipt({
         siteId: args.siteId,
         zoneId: args.zoneId,
+        userKey: mpUserKey,
         consentMode: 'contextual_only',
         region: 'PIPL',
       });
@@ -727,12 +731,13 @@ async function runOfferwallRealSdk(proxyOrigin, nativeFetch, args, record, captu
     const owZone = args.offerwallZoneId || args.zoneId;
     const owSite = args.offerwallSiteId || '';
     const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
+    const owUserKey = `ow_live_user_${runNonce}`;
     const ow = new AdsosOfferwallClient(proxyOrigin, args.brandId);
     const offer = await ow.requestOffer({
       siteId: owSite,
       zoneId: owZone,
       ...pubOpt,
-      userId: `ow_live_user_${runNonce}`,
+      userId: owUserKey,
     });
     assert.equal(offer.status, 200, `offerwall requestOffer expected 200, got ${offer.status}`);
     if (capturedDecisions && offer.body?.decision) capturedDecisions.offerwall = offer.body.decision;
@@ -756,6 +761,7 @@ async function runOfferwallRealSdk(proxyOrigin, nativeFetch, args, record, captu
       siteId: owSite || args.siteId,
       zoneId: owZone,
       ...pubOpt,
+      userKey: owUserKey,
       reasonCode: 'irrelevant',
       action: 'mute',
     });
@@ -763,6 +769,7 @@ async function runOfferwallRealSdk(proxyOrigin, nativeFetch, args, record, captu
     const cmp = await ow.submitCmpReceipt({
       siteId: owSite || args.siteId,
       zoneId: owZone,
+      userKey: owUserKey,
       consentMode: 'contextual_only',
       region: 'US',
     });
@@ -792,11 +799,12 @@ async function runUniAppRealSdk(proxyOrigin, nativeFetch, args, record, captured
   };
   try {
     const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
+    const uniUserKey = `uni_live_${runNonce}`;
     const res = await uni.requestAd(cfg, {
       siteId: args.siteId,
       zoneId: args.zoneId,
       ...pubOpt,
-      userKey: `uni_live_${runNonce}`,
+      userKey: uniUserKey,
       consent: { region: 'NONE', withdrawn: false, denied: false },
     });
     assert.equal(res.filled, true, 'uni-app expected filled=true');
@@ -809,13 +817,14 @@ async function runUniAppRealSdk(proxyOrigin, nativeFetch, args, record, captured
     assert.equal(v2.status, 200);
     const clk = await uni.trackClick(cfg, res.decision, { timeToClickMs: 420, visibleRatioBps: 10000 });
     assert.equal(clk.status, 200);
-    const fb = await uni.reportAdFeedback(cfg, { decision: res.decision, siteId: args.siteId, zoneId: args.zoneId, reasonCode: 'misleading' });
+    const fb = await uni.reportAdFeedback(cfg, { decision: res.decision, siteId: args.siteId, zoneId: args.zoneId, userKey: uniUserKey, reasonCode: 'misleading' });
     assert.equal(fb.status, 200);
-    const cmp = await uni.submitCmpReceipt(cfg, { siteId: args.siteId, zoneId: args.zoneId, consentMode: 'contextual_only', region: 'PIPL' });
+    const cmp = await uni.submitCmpReceipt(cfg, { siteId: args.siteId, zoneId: args.zoneId, userKey: uniUserKey, consentMode: 'contextual_only', region: 'PIPL' });
     assert.equal(cmp.status, 200);
     const resRel = await uni.requestAd(cfg, {
       siteId: args.siteId,
       zoneId: args.zoneId,
+      userKey: `uni_pipl_${runNonce}`,
       consent: { region: 'PIPL', denied: true, piplConsent: false },
     });
     if (resRel.filled && resRel.decision && !resRel.decision.passback) {
@@ -843,10 +852,12 @@ async function runReactNativeRealSdk(proxyOrigin, nativeFetch, args, record, cap
     const rn = await import(pathToFileURL(path.join(sdksRoot, 'react-native', 'src', 'index.ts')).href);
     const cfg = { endpoint: proxyOrigin, brandId: args.brandId, fetchImpl: nativeFetch };
     const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
+    const rnUserKey = `rn_live_${runNonce}`;
     const res = await rn.requestAd(cfg, {
       siteId: args.siteId,
       zoneId: args.zoneId,
       ...pubOpt,
+      userKey: rnUserKey,
       device: { type: 'mobile', width: 320, height: 50 },
       consent: { region: 'NONE', withdrawn: false, denied: false },
     });
@@ -860,13 +871,14 @@ async function runReactNativeRealSdk(proxyOrigin, nativeFetch, args, record, cap
     assert.equal(v2, 200);
     const clk = await rn.trackClick(cfg, res.decision, { timeToClickMs: 380, visibleRatioBps: 10000 });
     assert.equal(clk, 200);
-    const fb = await rn.reportAdFeedback(cfg, { decision: res.decision, siteId: args.siteId, zoneId: args.zoneId });
+    const fb = await rn.reportAdFeedback(cfg, { decision: res.decision, siteId: args.siteId, zoneId: args.zoneId, userKey: rnUserKey });
     assert.equal(fb.status, 200);
-    const cmp = await rn.submitCmpReceipt(cfg, { siteId: args.siteId, zoneId: args.zoneId, consentMode: 'contextual_only', region: 'GDPR' });
+    const cmp = await rn.submitCmpReceipt(cfg, { siteId: args.siteId, zoneId: args.zoneId, userKey: rnUserKey, consentMode: 'contextual_only', region: 'GDPR' });
     assert.equal(cmp.status, 200);
     const res2 = await rn.requestAd(cfg, {
       siteId: args.siteId,
       zoneId: args.zoneId,
+      userKey: `rn_rel_${runNonce}`,
       device: { type: 'mobile' },
       consent: { region: 'NONE' },
     });
@@ -890,11 +902,13 @@ async function runCocosRealSdks(proxyOrigin, nativeFetch, args, record, captured
     const cocosAdapter = await import(pathToFileURL(path.join(sdksRoot, 'cocos', 'src', 'AdsosCocosAdapter.ts')).href);
 
     const pubOpt = args.publisherId ? { publisherId: args.publisherId } : {};
+    const cocosCreatorUserKey = `cocos_creator_${runNonce}`;
     const cli = new cocosCreator.AdsosClient({ endpoint: proxyOrigin, brandId: args.brandId, fetchImpl: nativeFetch });
     const res = await cli.requestAd({
       siteId: args.siteId,
       zoneId: args.zoneId,
       ...pubOpt,
+      userKey: cocosCreatorUserKey,
       consent: { region: 'NONE', withdrawn: false, denied: false },
     });
     assert.equal(res.filled, true, 'cocos-creator expected filled=true');
@@ -907,9 +921,9 @@ async function runCocosRealSdks(proxyOrigin, nativeFetch, args, record, captured
     assert.equal(v2, 200);
     const clk = await cli.trackClick(res.decision, { timeToClickMs: 500, visibleRatioBps: 10000 });
     assert.equal(clk, 200);
-    const fb = await cli.reportAd(res.decision, { siteId: args.siteId, zoneId: args.zoneId, reasonCode: 'irrelevant' });
+    const fb = await cli.reportAd(res.decision, { siteId: args.siteId, zoneId: args.zoneId, userKey: cocosCreatorUserKey, reasonCode: 'irrelevant' });
     assert.equal(fb.status, 200);
-    const cmp = await cli.submitCmpReceipt({ siteId: args.siteId, zoneId: args.zoneId, consentMode: 'contextual_only', region: 'NONE' });
+    const cmp = await cli.submitCmpReceipt({ siteId: args.siteId, zoneId: args.zoneId, userKey: cocosCreatorUserKey, consentMode: 'contextual_only', region: 'NONE' });
     assert.equal(cmp.status, 200);
 
     const adapter = new cocosAdapter.AdsosCocosAdapter(proxyOrigin, args.brandId, { fetchImpl: nativeFetch });
@@ -967,6 +981,7 @@ async function runCoppaAndLog01NegativeCheck(proxyOrigin, nativeFetch, args, rec
         requestId: `coppa_neg_${Date.now().toString(36)}`,
         siteId: args.siteId,
         zoneId: args.zoneId,
+        userKey: `coppa_neg_${runNonce}`,
         ...(args.brandId ? { brand_id: args.brandId } : {}),
         geo: { country: 'US' },
         device: { type: 'mobile', os: 'android', width: 320, height: 50 },
@@ -1021,7 +1036,35 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
   let failureDiagnostics = null;
 
   try {
+    const webUserKey = `web_${runNonce}`;
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript((uk) => {
+      if (!uk) return;
+      const wrapAdsOS = (api) => {
+        if (!api || typeof api !== 'object' || api.__adsosRunnerUserKeyWrapped) return api;
+        try { api.__adsosRunnerUserKeyWrapped = true; } catch (_) {}
+        for (const fnName of ['init', 'spc', 'scanSlots', 'observeInsSlots']) {
+          if (typeof api[fnName] === 'function') {
+            const origFn = api[fnName].bind(api);
+            api[fnName] = function (opts) {
+              const next = (opts && typeof opts === 'object') ? Object.assign({}, opts) : {};
+              if (!next.userKey && !next.user_key) next.userKey = uk;
+              return origFn(next);
+            };
+          }
+        }
+        return api;
+      };
+      let curAdsOS = window.AdsOS ? wrapAdsOS(window.AdsOS) : undefined;
+      try {
+        Object.defineProperty(window, 'AdsOS', {
+          configurable: true,
+          enumerable: true,
+          get() { return curAdsOS; },
+          set(v) { curAdsOS = wrapAdsOS(v); },
+        });
+      } catch (_) {}
+    }, webUserKey);
     page = await context.newPage();
     page.on('pageerror', (e) => pageErrors.push(redactRunnerText(e)));
     page.on('console', (msg) => {
@@ -1091,7 +1134,7 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
 
     // Exercise real adsos.js full flow through proxy
     const webRes = await page.evaluate(
-      async ({ ep, siteId, zoneId, vastSiteId, vastZoneId, brandId, publisherId, offlineFixture }) => {
+      async ({ ep, siteId, zoneId, vastSiteId, vastZoneId, brandId, publisherId, userKey, offlineFixture }) => {
         // 1. CMP receipt + denied PIPL check
         window.AdsosCMP.init({ endpoint: ep, brandId, siteId, zoneId, region: 'PIPL', locale: 'en', autoOpen: false });
         window.AdsosCMP.rejectAll();
@@ -1106,6 +1149,7 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
           brandId,
           siteId,
           zoneId,
+          userKey,
           slot,
           probeTimeoutMs: 3000,
         });
@@ -1130,6 +1174,7 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
           brandId,
           siteId: vastSiteId,
           zoneId: vastZoneId,
+          userKey,
           ...(publisherId ? { publisherId } : {}),
           placement: 'in_stream',
         });
@@ -1229,6 +1274,7 @@ async function runWebSdkInPlaywrightThroughProxy(proxy, nativeFetch, args, recor
         vastZoneId: args.vastZoneId,
         brandId: args.brandId,
         publisherId: args.publisherId,
+        userKey: webUserKey,
         offlineFixture: args.offlineFixture,
       },
     );
