@@ -1083,74 +1083,133 @@ final class AdsosSDKTests: XCTestCase {
     }
     #endif
 
+    @MainActor
+    private func waitUntilOnMainActor(
+        timeoutSec: TimeInterval = 5.0,
+        pollIntervalNs: UInt64 = 20_000_000,
+        _ condition: () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeoutSec)
+        while !condition() && Date() < deadline {
+            try await Task.sleep(nanoseconds: pollIntervalNs)
+        }
+    }
+
     func testRemoteMediaFetchFailsImmediatelyOn4xxAndRetriesOnlyTransientErrors() async throws {
         let client = makeClient()
-        let imgURL = URL(string: "https://cdn.example.com/creative.png")!
+        let mockCfg = AdsosClient.makeDefaultSecureConfiguration(ephemeral: true)
+        mockCfg.protocolClasses = [MockURLProtocol.self]
+        let mockSession = URLSession(configuration: mockCfg)
+        let runTag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
 
-        // 1. HTTP 403 / 404 / 410 must fail immediately with 0 retries.
+        // 1. HTTP 403 / 404 / 410 must fail immediately with 0 retries (both static `using:` and instance methods).
         for code in [403, 404, 410] {
+            let staticPath = "/r4-\(runTag)-static-\(code).png"
+            let staticURL = URL(string: "https://cdn.example.com\(staticPath)")!
             MockURLProtocol.configureResult { _, _ in .success((code, Data("not found".utf8))) }
             do {
-                _ = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+                _ = try await AdsosClient.fetchRemoteMediaData(
+                    from: staticURL,
+                    using: mockSession,
+                    maxRetries: 2,
+                    retryDelaysNs: [1_000_000, 1_000_000]
+                )
                 XCTFail("Expected mediaFetchFailed for HTTP \(code)")
             } catch let err as AdsosClient.AdsosError {
                 XCTAssertEqual(err, .mediaFetchFailed(statusCode: code))
             }
-            XCTAssertEqual(MockURLProtocol.requests.count, 1, "HTTP \(code) must NOT retry")
+            XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == staticPath }.count, 1, "HTTP \(code) must NOT retry (using:)")
+
+            let instPath = "/r4-\(runTag)-inst-\(code).png"
+            let instURL = URL(string: "https://cdn.example.com\(instPath)")!
+            MockURLProtocol.configureResult { _, _ in .success((code, Data("not found".utf8))) }
+            do {
+                _ = try await client.fetchRemoteMediaData(from: instURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+                XCTFail("Expected mediaFetchFailed for HTTP \(code)")
+            } catch let err as AdsosClient.AdsosError {
+                XCTAssertEqual(err, .mediaFetchFailed(statusCode: code))
+            }
+            XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == instPath }.count, 1, "HTTP \(code) must NOT retry (instance)")
         }
 
         // 2. Empty data must fail immediately with invalidMediaData (0 retries).
+        let emptyPath = "/r4-\(runTag)-empty.png"
+        let emptyURL = URL(string: "https://cdn.example.com\(emptyPath)")!
         MockURLProtocol.configureResult { _, _ in .success((200, Data())) }
         do {
-            _ = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+            _ = try await AdsosClient.fetchRemoteMediaData(
+                from: emptyURL,
+                using: mockSession,
+                maxRetries: 2,
+                retryDelaysNs: [1_000_000, 1_000_000]
+            )
             XCTFail("Expected invalidMediaData for empty response")
         } catch let err as AdsosClient.AdsosError {
             XCTAssertEqual(err, .invalidMediaData)
         }
-        XCTAssertEqual(MockURLProtocol.requests.count, 1)
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == emptyPath }.count, 1)
 
         // 3. Non-transient URLError (.badURL) must fail immediately with 0 retries.
+        let badURLPath = "/r4-\(runTag)-badurl.png"
+        let badURLTarget = URL(string: "https://cdn.example.com\(badURLPath)")!
         MockURLProtocol.configureResult { _, _ in .failure(URLError(.badURL)) }
         do {
-            _ = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+            _ = try await AdsosClient.fetchRemoteMediaData(
+                from: badURLTarget,
+                using: mockSession,
+                maxRetries: 2,
+                retryDelaysNs: [1_000_000, 1_000_000]
+            )
             XCTFail("Expected URLError.badURL")
         } catch let err as URLError {
             XCTAssertEqual(err.code, .badURL)
         }
-        XCTAssertEqual(MockURLProtocol.requests.count, 1)
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == badURLPath }.count, 1)
 
         // 4. Transient URLError codes retry up to 2 times and recover on attempt #3.
         let samplePayload = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-        for transientCode in [
+        for (idx, transientCode) in [
             URLError.Code.timedOut,
             .cannotFindHost,
             .cannotConnectToHost,
             .networkConnectionLost,
             .dnsLookupFailed,
             .notConnectedToInternet,
-        ] {
+        ].enumerated() {
+            let transientPath = "/r4-\(runTag)-transient-\(idx).png"
+            let transientURL = URL(string: "https://cdn.example.com\(transientPath)")!
             var attempt = 0
-            MockURLProtocol.configureResult { _, _ in
+            MockURLProtocol.configureResult { req, _ in
+                guard req.url?.path == transientPath else {
+                    return .success((200, Data("{\"ok\":true}".utf8)))
+                }
                 attempt += 1
                 if attempt <= 2 {
                     return .failure(URLError(transientCode))
                 }
                 return .success((200, samplePayload))
             }
-            let got = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+            let got = try await AdsosClient.fetchRemoteMediaData(
+                from: transientURL,
+                using: mockSession,
+                maxRetries: 2,
+                retryDelaysNs: [1_000_000, 1_000_000]
+            )
             XCTAssertEqual(got, samplePayload)
-            XCTAssertEqual(MockURLProtocol.requests.count, 3)
+            XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == transientPath }.count, 3)
         }
 
         // 5. Persistent transient failure stops strictly after 2 retries (3 total attempts).
+        let exhaustPath = "/r4-\(runTag)-exhaust.png"
+        let exhaustURL = URL(string: "https://cdn.example.com\(exhaustPath)")!
         MockURLProtocol.configureResult { _, _ in .failure(URLError(.timedOut)) }
         do {
-            _ = try await client.fetchRemoteMediaData(from: imgURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
+            _ = try await client.fetchRemoteMediaData(from: exhaustURL, maxRetries: 2, retryDelaysNs: [1_000_000, 1_000_000])
             XCTFail("Expected URLError.timedOut after bounded retries")
         } catch let err as URLError {
             XCTAssertEqual(err.code, .timedOut)
         }
-        XCTAssertEqual(MockURLProtocol.requests.count, 3)
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == exhaustPath }.count, 3)
     }
 
     #if canImport(UIKit) && canImport(WebKit)
@@ -1159,28 +1218,38 @@ final class AdsosSDKTests: XCTestCase {
         let client = makeClient()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         window.isHidden = false
+        let tag = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
 
-        let trackers = AdsosClient.Decision.Trackers(
-            impression: "https://ads.example.com/v1/imp?rid=r_img_fc&exp=1999999999&sig=s1",
-            viewability: "https://ads.example.com/v1/view?rid=r_img_fc&exp=1999999999&sig=s2",
-            click: "https://ads.example.com/v1/click?rid=r_img_fc&exp=1999999999&sig=s3"
-        )
-        let dec = AdsosClient.Decision(
-            requestId: "r_img_fc",
+        func makeTrackers(rid: String) -> AdsosClient.Decision.Trackers {
+            return AdsosClient.Decision.Trackers(
+                impression: "https://ads.example.com/v1/imp?rid=\(rid)&exp=1999999999&sig=s1",
+                viewability: "https://ads.example.com/v1/view?rid=\(rid)&exp=1999999999&sig=s2",
+                click: "https://ads.example.com/v1/click?rid=\(rid)&exp=1999999999&sig=s3"
+            )
+        }
+        func hasRecordedRequest(path: String, containing marker: String) -> Bool {
+            return MockURLProtocol.requests.contains { req in
+                req.path == path && (String(data: req.bodyData, encoding: .utf8)?.contains(marker) == true)
+            }
+        }
+
+        // 1. HTTP 404 image must fail immediately with 0 retries, releaseOnNoRender, and onError.
+        let rid404 = "r_img_404_\(tag)"
+        let path404 = "/missing-\(tag).png"
+        let dec404 = AdsosClient.Decision(
+            requestId: rid404,
             campaignId: "cmp_nat",
             creativeId: "cre_nat",
             format: "native",
             kind: "native",
-            imageUrl: "https://cdn.example.com/missing.png",
-            trackers: trackers,
+            imageUrl: "https://cdn.example.com\(path404)",
+            trackers: makeTrackers(rid: rid404),
             landingUrl: "https://advertiser.example/native",
-            title: "Broken Image Native",
+            title: "Broken Image Native 404",
             cta: "Open"
         )
-
-        // 1. HTTP 404 image must fail immediately with 0 retries, releaseOnNoRender, and onError.
         MockURLProtocol.configureResult { req, _ in
-            if req.url?.path == "/missing.png" {
+            if req.url?.path == path404 {
                 return .success((404, Data("not found".utf8)))
             }
             return .success((200, Data("{\"ok\":true}".utf8)))
@@ -1189,18 +1258,34 @@ final class AdsosSDKTests: XCTestCase {
         window.addSubview(view404)
         var err404: Error?
         view404.onError = { err in err404 = err }
-        view404.bind(dec)
-        try await Task.sleep(nanoseconds: 150_000_000)
+        view404.bind(dec404)
+        try await waitUntilOnMainActor {
+            view404.hasRenderFailed && err404 != nil && hasRecordedRequest(path: "/v1/reservations/release", containing: rid404)
+        }
         XCTAssertFalse(view404.hasTrackedImpression)
         XCTAssertTrue(view404.hasRenderFailed)
         XCTAssertEqual(err404 as? AdsosClient.AdsosError, .mediaFetchFailed(statusCode: 404))
-        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == "/missing.png" }.count, 1)
-        XCTAssertTrue(MockURLProtocol.requests.contains { $0.path == "/v1/reservations/release" })
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == path404 }.count, 1)
+        XCTAssertTrue(hasRecordedRequest(path: "/v1/reservations/release", containing: rid404))
         view404.destroy()
 
         // 2. Corrupt image bytes must fail immediately with 0 retries, releaseOnNoRender, and onError.
+        let ridBad = "r_img_bad_\(tag)"
+        let pathBad = "/corrupt-\(tag).png"
+        let decBad = AdsosClient.Decision(
+            requestId: ridBad,
+            campaignId: "cmp_nat",
+            creativeId: "cre_nat",
+            format: "native",
+            kind: "native",
+            imageUrl: "https://cdn.example.com\(pathBad)",
+            trackers: makeTrackers(rid: ridBad),
+            landingUrl: "https://advertiser.example/native",
+            title: "Broken Image Native Corrupt",
+            cta: "Open"
+        )
         MockURLProtocol.configureResult { req, _ in
-            if req.url?.path == "/missing.png" {
+            if req.url?.path == pathBad {
                 return .success((200, Data("not-a-valid-png".utf8)))
             }
             return .success((200, Data("{\"ok\":true}".utf8)))
@@ -1209,31 +1294,35 @@ final class AdsosSDKTests: XCTestCase {
         window.addSubview(nativeView)
         var capturedErr: Error?
         nativeView.onError = { err in capturedErr = err }
-        nativeView.bind(dec)
-        try await Task.sleep(nanoseconds: 150_000_000)
+        nativeView.bind(decBad)
+        try await waitUntilOnMainActor {
+            nativeView.hasRenderFailed && capturedErr != nil && hasRecordedRequest(path: "/v1/reservations/release", containing: ridBad)
+        }
         XCTAssertFalse(nativeView.hasTrackedImpression)
         XCTAssertTrue(nativeView.hasRenderFailed)
         XCTAssertEqual(capturedErr as? AdsosClient.AdsosError, .invalidMediaData)
-        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == "/missing.png" }.count, 1)
-        XCTAssertTrue(MockURLProtocol.requests.contains { $0.path == "/v1/reservations/release" })
+        XCTAssertEqual(MockURLProtocol.requests.filter { $0.path == pathBad }.count, 1)
+        XCTAssertTrue(hasRecordedRequest(path: "/v1/reservations/release", containing: ridBad))
         nativeView.destroy()
 
-        // 2. Valid 1x1 PNG recovers impression tracking cleanly.
+        // 3. Valid 1x1 PNG recovers impression tracking cleanly.
+        let ridOk = "r_img_ok_\(tag)"
+        let pathOk = "/valid-\(tag).png"
         let png1x1 = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
         MockURLProtocol.configureResult { req, _ in
-            if req.url?.path == "/valid.png" {
+            if req.url?.path == pathOk {
                 return .success((200, png1x1))
             }
             return .success((200, Data("{\"ok\":true}".utf8)))
         }
         let validDec = AdsosClient.Decision(
-            requestId: "r_img_ok",
+            requestId: ridOk,
             campaignId: "cmp_nat",
             creativeId: "cre_nat",
             format: "native",
             kind: "native",
-            imageUrl: "https://cdn.example.com/valid.png",
-            trackers: trackers,
+            imageUrl: "https://cdn.example.com\(pathOk)",
+            trackers: makeTrackers(rid: ridOk),
             landingUrl: "https://advertiser.example/native",
             title: "Valid Image Native",
             cta: "Open"
@@ -1241,25 +1330,44 @@ final class AdsosSDKTests: XCTestCase {
         let okView = AdsosNativeAdView(client: client, frame: CGRect(x: 0, y: 0, width: 342, height: 270))
         window.addSubview(okView)
         okView.bind(validDec)
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await waitUntilOnMainActor {
+            okView.hasTrackedImpression && hasRecordedRequest(path: "/v1/events/batch", containing: ridOk)
+        }
         XCTAssertTrue(okView.hasTrackedImpression)
         XCTAssertFalse(okView.hasRenderFailed)
+        XCTAssertTrue(hasRecordedRequest(path: "/v1/events/batch", containing: ridOk))
         okView.destroy()
 
-        // 3. AdsosBannerView navigation failure populates diagnostics, sets hasRenderFailed, and releases reservation.
+        // 4. AdsosBannerView navigation failure populates diagnostics, sets hasRenderFailed, and releases reservation
+        //    without relying on external DNS resolution in WKWebView.
+        let ridBan = "r_ban_diag_\(tag)"
+        let bannerDec = AdsosClient.Decision(
+            requestId: ridBan,
+            campaignId: "cmp_ban",
+            creativeId: "cre_ban",
+            format: "banner",
+            kind: "html",
+            html: "<div>Banner Diagnostic Test</div>",
+            trackers: makeTrackers(rid: ridBan),
+            landingUrl: "https://advertiser.example/banner",
+            width: 320,
+            height: 50
+        )
         MockURLProtocol.configure { _, _ in (200, Data("{\"ok\":true}".utf8)) }
         let banner = AdsosBannerView(client: client, frame: CGRect(x: 0, y: 0, width: 320, height: 50))
         window.addSubview(banner)
         var bannerErr: Error?
         banner.onError = { err in bannerErr = err }
-        banner.renderDecision(validDec)
+        banner.renderDecision(bannerDec)
         let dummyWebView = WKWebView(frame: .zero)
         banner.webView(dummyWebView, didFailProvisionalNavigation: nil, withError: URLError(.cannotFindHost))
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await waitUntilOnMainActor {
+            banner.hasRenderFailed && bannerErr != nil && hasRecordedRequest(path: "/v1/reservations/release", containing: ridBan)
+        }
         XCTAssertTrue(banner.hasRenderFailed)
         XCTAssertNotNil(bannerErr)
         XCTAssertTrue(banner.lastLoadFailureDiagnostic?.contains("didFailProvisionalNavigation") == true)
-        XCTAssertTrue(MockURLProtocol.requests.contains { $0.path == "/v1/reservations/release" })
+        XCTAssertTrue(hasRecordedRequest(path: "/v1/reservations/release", containing: ridBan))
         banner.destroy()
     }
     #endif

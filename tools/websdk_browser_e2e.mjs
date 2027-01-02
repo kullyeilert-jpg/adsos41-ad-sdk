@@ -32,6 +32,7 @@
  *       Writes a non-secret `live-e2e-summary.json`.
  */
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -3571,6 +3572,58 @@ async function runOfflineMode(args, pw) {
 async function runLiveClusterMode(args, pw) {
   const origin = args.liveDisplayOrigin;
   const brandHeaders = args.brandId ? { 'X-AdsOS-Brand-ID': args.brandId } : {};
+  const runNonce = `${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+  const runUserKey = `e2e_${runNonce}`;
+  const adsosUserKeyInitScript = (uk) => {
+    if (!uk) return;
+    const wrapAdsOS = (api) => {
+      if (!api || typeof api !== 'object' || api.__adsosRunnerUserKeyWrapped) return api;
+      try { api.__adsosRunnerUserKeyWrapped = true; } catch (_) {}
+      for (const fnName of ['init', 'spc', 'scanSlots', 'observeInsSlots']) {
+        if (typeof api[fnName] === 'function') {
+          const origFn = api[fnName].bind(api);
+          api[fnName] = function (opts) {
+            const next = (opts && typeof opts === 'object') ? Object.assign({}, opts) : {};
+            if (!next.userKey && !next.user_key) next.userKey = uk;
+            return origFn(next);
+          };
+        }
+      }
+      return api;
+    };
+    const wrapSdk = (sdk) => {
+      if (!sdk || typeof sdk !== 'object' || sdk.__adsosRunnerUserKeyWrapped) return sdk;
+      try { sdk.__adsosRunnerUserKeyWrapped = true; } catch (_) {}
+      if (sdk.AdsOS) wrapAdsOS(sdk.AdsOS);
+      if (typeof sdk.createPublisherSdk === 'function') {
+        const origCreate = sdk.createPublisherSdk.bind(sdk);
+        sdk.createPublisherSdk = function (opts) {
+          const next = (opts && typeof opts === 'object') ? Object.assign({}, opts) : {};
+          if (!next.userKey && !next.user_key) next.userKey = uk;
+          return origCreate(next);
+        };
+      }
+      return sdk;
+    };
+    let curAdsOS = window.AdsOS ? wrapAdsOS(window.AdsOS) : undefined;
+    try {
+      Object.defineProperty(window, 'AdsOS', {
+        configurable: true,
+        enumerable: true,
+        get() { return curAdsOS; },
+        set(v) { curAdsOS = wrapAdsOS(v); },
+      });
+    } catch (_) {}
+    let curSdk = window.AdsOSSdk ? wrapSdk(window.AdsOSSdk) : undefined;
+    try {
+      Object.defineProperty(window, 'AdsOSSdk', {
+        configurable: true,
+        enumerable: true,
+        get() { return curSdk; },
+        set(v) { curSdk = wrapSdk(v); },
+      });
+    } catch (_) {}
+  };
   const summary = {
     mode: 'live-cluster',
     browser: args.browser,
@@ -3581,6 +3634,7 @@ async function runLiveClusterMode(args, pw) {
     zone_id: args.zoneId,
     vast_zone_id: args.vastZoneId,
     brand_id: args.brandId || 'default',
+    user_key: runUserKey,
     timestamp: new Date().toISOString(),
     checks: {},
     unexpanded_macros_detected: [],
@@ -3707,6 +3761,7 @@ async function runLiveClusterMode(args, pw) {
       deviceScaleFactor: desktopDpr,
       ...(videoDir ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } } } : {}),
     });
+    await context.addInitScript(adsosUserKeyInitScript, runUserKey);
     await keepaliveCtx.close().catch(() => {});
 
     // Helper: audit Desktop (1440x900 @2x) + Mobile (390x844 @3x) Visitor-UX, CLS < 0.05,
@@ -3740,6 +3795,7 @@ async function runLiveClusterMode(args, pw) {
         ...(videoDir ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } } } : {}),
       });
       try {
+        await desktopCtx.addInitScript(adsosUserKeyInitScript, runUserKey);
         await desktopCtx.addInitScript(clsInitScript);
         const dp = await desktopCtx.newPage();
         const onDeskErr = (e) => dErrs.push(String(e));
@@ -3912,6 +3968,7 @@ async function runLiveClusterMode(args, pw) {
         ...(videoDir ? { recordVideo: { dir: videoDir, size: { width: 390, height: 844 } } } : {}),
       });
       try {
+        await mobileCtx.addInitScript(adsosUserKeyInitScript, runUserKey);
         await mobileCtx.addInitScript(clsInitScript);
         const mp = await mobileCtx.newPage();
         const onMobErr = (e) => mErrs.push(String(e));
@@ -4050,6 +4107,7 @@ async function runLiveClusterMode(args, pw) {
         if (freshContext) {
           if (pubExtraCtx) await pubExtraCtx.close().catch(() => {});
           pubExtraCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+          await pubExtraCtx.addInitScript(adsosUserKeyInitScript, runUserKey);
           targetCtx = pubExtraCtx;
         }
         const p = await targetCtx.newPage();
@@ -4132,27 +4190,61 @@ async function runLiveClusterMode(args, pw) {
         }
         return out;
       });
-      for (const s of candidateSlots) {
+      const orderedCandidateSlots = [
+        ...candidateSlots.filter((s) => s.isFixedOverlay),
+        ...candidateSlots.filter((s) => !s.isFixedOverlay),
+      ];
+      for (const s of orderedCandidateSlots) {
         const targetSel = s.isFixedOverlay ? `#${s.id} [data-adsos-format]` : `#${s.id}`;
         const slotLoc = pubPage.locator(targetSel).first();
-        await slotLoc.evaluate((el) => {
-          try { el.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch (_) {}
-        }).catch(() => {});
-        await slotLoc.scrollIntoViewIfNeeded().catch(() => {});
-        await pubPage.waitForTimeout(s.hasVideo ? 800 : 250);
+        if ((await slotLoc.count().catch(() => 0)) === 0) {
+          liveSlotVisualAudits.push({
+            formatName: `live_${s.id}`,
+            ok: false,
+            failures: [
+              `collapsed_or_hidden_filled_slot(selector=${targetSel},visible=false,box=null)`,
+            ],
+          });
+          continue;
+        }
+        if (s.isFixedOverlay) {
+          await pubPage.evaluate(() => {
+            try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (_) { window.scrollTo(0, 0); }
+            try { window.dispatchEvent(new Event('scroll')); } catch (_) {}
+          }).catch(() => {});
+          await pubPage.waitForTimeout(350);
+        } else {
+          await slotLoc.evaluate((el) => {
+            try { el.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch (_) {}
+          }).catch(() => {});
+          await slotLoc.scrollIntoViewIfNeeded().catch(() => {});
+          await pubPage.waitForTimeout(s.hasVideo ? 800 : 250);
+        }
         // Ensure nested HTML5 bundle iframe sub-resources (style.css / images) finish loading over cross-region TLS before overflow audit
-        if (s.id.includes('html5')) {
+        if (s.id.includes('html5') && (await pubPage.locator(`#${s.id} iframe`).count().catch(() => 0)) > 0) {
           const fEl = await pubPage.locator(`#${s.id} iframe`).first().elementHandle().catch(() => null);
           const fObj = fEl ? await fEl.contentFrame().catch(() => null) : null;
           if (fObj) {
             await fObj.waitForLoadState('load', { timeout: 6000 }).catch(() => {});
-            const innerEl = await fObj.locator('iframe').first().elementHandle().catch(() => null);
-            const innerObj = innerEl ? await innerEl.contentFrame().catch(() => null) : null;
-            if (innerObj) {
-              await innerObj.waitForLoadState('load', { timeout: 6000 }).catch(() => {});
+            if ((await fObj.locator('iframe').count().catch(() => 0)) > 0) {
+              const innerEl = await fObj.locator('iframe').first().elementHandle().catch(() => null);
+              const innerObj = innerEl ? await innerEl.contentFrame().catch(() => null) : null;
+              if (innerObj) {
+                await innerObj.waitForLoadState('load', { timeout: 6000 }).catch(() => {});
+              }
             }
             await pubPage.waitForTimeout(300);
           }
+        }
+        if ((await slotLoc.count().catch(() => 0)) === 0) {
+          liveSlotVisualAudits.push({
+            formatName: `live_${s.id}`,
+            ok: false,
+            failures: [
+              `collapsed_or_hidden_filled_slot(selector=${targetSel},visible=false,box=null)`,
+            ],
+          });
+          continue;
         }
         const sBox = await slotLoc.boundingBox().catch(() => null);
         const sVis = await slotLoc.isVisible().catch(() => false);
@@ -4316,6 +4408,7 @@ async function runLiveClusterMode(args, pw) {
         if (freshContext) {
           if (vidExtraCtx) await vidExtraCtx.close().catch(() => {});
           vidExtraCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+          await vidExtraCtx.addInitScript(adsosUserKeyInitScript, runUserKey);
           targetCtx = vidExtraCtx;
         }
         const p = await targetCtx.newPage();
@@ -4521,6 +4614,7 @@ async function runLiveClusterMode(args, pw) {
       requestId: `live_${suffix}_${Date.now().toString(36)}`,
       siteId: args.siteId,
       zoneId: args.zoneId,
+      userKey: runUserKey,
       ...(args.brandId ? { brand_id: args.brandId } : {}),
       ...(probeSealInfo && probeSealInfo.sealed
         ? {
@@ -4595,7 +4689,7 @@ async function runLiveClusterMode(args, pw) {
 
     // 4b. Verify publisher onFilled callback strict public-field allowlist (zero internal antifraud leakage)
     if (adDecision) {
-      const onFilledAudit = await page.evaluate(async ({ ep, siteId, zoneId, brandId, liveDecision }) => {
+      const onFilledAudit = await page.evaluate(async ({ ep, siteId, zoneId, brandId, userKey, liveDecision }) => {
         const PUBLIC_ALLOWLIST = new Set([
           'ok', 'requestId', 'auctionId', 'campaignId', 'creativeId', 'billingModel',
           'format', 'presentation', 'width', 'height', 'kind', 'html', 'imageUrl',
@@ -4627,6 +4721,7 @@ async function runLiveClusterMode(args, pw) {
           brandId,
           siteId,
           zoneId,
+          userKey,
           slot: host,
           fetchImpl: replayFetch,
           onFilled: (payload) => { received = payload; },
@@ -4648,7 +4743,7 @@ async function runLiveClusterMode(args, pw) {
         if (received && received.decision) inspect(received.decision, 'decision');
         host.remove();
         return { callback_fired: Boolean(received), unexpected_keys: unexpectedKeys };
-      }, { ep: origin, siteId: args.siteId, zoneId: args.zoneId, brandId: args.brandId, liveDecision: adDecision });
+      }, { ep: origin, siteId: args.siteId, zoneId: args.zoneId, brandId: args.brandId, userKey: runUserKey, liveDecision: adDecision });
       record('live_onfilled_zero_antifraud_leakage', Boolean(onFilledAudit.callback_fired) && onFilledAudit.unexpected_keys.length === 0, onFilledAudit);
     }
 
@@ -4817,6 +4912,7 @@ async function runLiveClusterMode(args, pw) {
             requestId: `wire_${osName}_${idx}_${Date.now().toString(36)}`,
             siteId: args.siteId,
             zoneId: args.zoneId,
+            userKey: runUserKey,
             ...(args.brandId ? { brand_id: args.brandId } : {}),
             device: { type: 'mobile', os: osName, width: 320, height: 50 },
             consent: { region: 'NONE', withdrawn: false, denied: false },
